@@ -4,7 +4,7 @@
 //
 // Looks the unit up in ROADMAP.md (via src/data/roadmap.json — run
 // `generate:roadmap` first if you just edited ROADMAP.md), scaffolds
-// src/content/<track>/<slug>/{L1-summary,L2-concept,L3-deep-dive}.md with
+// src/content/<track>/<slug>/C01-start.mdx with
 // correct frontmatter, and flips its ROADMAP.md status to "in-progress".
 //
 // This exists so a session always starts from the same known-good shape —
@@ -20,10 +20,6 @@ function usageAndExit() {
   console.error("Example: bun run new:unit web 01");
   console.error("Example: bun run new:unit web http-request-response-basics");
   process.exit(1);
-}
-
-function levelStub(levelLabel, title, body) {
-  return `---\ntitle: "${levelLabel} — ${title}"\n---\n\n${body}\n`;
 }
 
 async function main() {
@@ -65,28 +61,8 @@ async function main() {
   await mkdir(unitDir, { recursive: true });
 
   await writeFile(
-    path.join(unitDir, "L1-summary.md"),
-    levelStub(
-      "L1",
-      unit.problem,
-      "<!-- Tight outline: bullet points, key terms, the shape of the problem. -->\n",
-    ),
-  );
-  await writeFile(
-    path.join(unitDir, "L2-concept.md"),
-    levelStub(
-      "L2",
-      unit.problem,
-      "<!-- The idea itself: pseudocode, a diagram (```mermaid fences render live), architecture sketch. No production code yet. -->\n",
-    ),
-  );
-  await writeFile(
-    path.join(unitDir, "L3-deep-dive.md"),
-    levelStub(
-      "L3",
-      unit.problem,
-      "<!-- Extensive theory with real, runnable code. Trade-offs, edge cases, failure modes, at least one worked example. -->\n",
-    ),
+    path.join(unitDir, "C01-start.mdx"),
+    `---\ntitle: ${JSON.stringify(unit.problem)}\nlevel: 1\n---\n\n{/* Follow docs/AUTHORING.md */}\n`,
   );
 
   const roadmapMdPath = path.join(ROOT, "ROADMAP.md");
@@ -110,7 +86,7 @@ async function main() {
   }
 
   console.log(`Scaffolded ${path.relative(ROOT, unitDir)}/`);
-  console.log(`  L1-summary.md, L2-concept.md, L3-deep-dive.md`);
+  console.log(`  C01-start.mdx (see docs/AUTHORING.md)`);
   console.log(
     `Marked ${track.name}/${unit.slug} as in-progress in ROADMAP.md.`,
   );

@@ -3888,3 +3888,21 @@ Open items:
 ## 2026-11-10 — rule-3 audit after the migration
 
 Audited all content, roadmap rows and teasers for level labels (junior/senior/staff/principal/mid-level). Remaining body-text uses are narrative (power dynamics, seniority as the unit's subject) and allowed by rule 3. Removed "staff engineer" / "staff-level" from four roadmap rows (`trade-off-documentation`, `technical-leadership`, `org-level-influence`, `multi-criteria-decisions-under-ambiguity`) and the two matching teasers. Units whose subject is the role itself (`career-craft/staff-scope`, `impact-scope-over-correctness`, mentoring units) keep their wording. The `architecture-for-compliance` demo-description item from the previous entry is closed: its L2 classification table and L3 retention walkthrough both exist.
+
+## 2026-12-16 — chapter ladder format and pilot unit (branch `chapter-ladder`)
+
+- Decided by the user: rewrite all 246 units, simple English, branching stories, chapter ladder from zero.
+- Built: `Story`/`Scene`/`Choice`, chapter support, validator (story graph, MDX compile, question counts), `docs/AUTHORING.md`.
+- Pilot: `web/http-request-response-basics` (8 chapters). Checked in Chrome: every story choice, diagrams, 10 exam topics, code exercise.
+- Open: `src/lib/game/duel.test.ts` "mirror match" sometimes exceeds the 5 s timeout; full build takes about 15 minutes.
+
+- `web/` done (17/17 units), reviewed, built, and swept in Chrome (stories, diagrams, code exercises).
+- Fixed: the code runner did not await async tests (empty starters passed).
+- Next: the other 17 tracks, three per batch: one writer per 2 units, one reviewer per ~8.
+
+## 2026-12-16 — turn-by-turn episodes (approved on chapter 1)
+
+- `Episode.astro` + `cNN.episode.json`: approved by the user. All 8 pilot chapters converted; staging added (drawn sets, full-body characters, acting objects).
+- Pending: user review of chapters 2-8 and the staging; then convert the other 62 chaptered units and write the remaining 183 in this format.
+- Pilot approved for chapters 1-8. Added: exam scenes, characters that walk in, step up, point, hold the phone and react; place-change transitions.
+- 2026-12-17: 82/246 done. Usage limit cut a batch; resumed. The 19 units of commit 9dacedb still need a review pass and a browser sweep (systems, git-teamwork, security also need the sweep).

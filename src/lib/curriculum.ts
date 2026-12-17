@@ -15,6 +15,8 @@ export interface ParsedEntryId {
   track: string;
   unitSlug: string;
   level: 1 | 2 | 3;
+  /** Present only for a chapter file (C01-slug); `level` is then unused. */
+  chapter?: number;
   /** Present only for a split L3-deep-dive/part-N-slug entry. */
   part?: string;
 }
@@ -26,6 +28,11 @@ export function parseEntryId(id: string): ParsedEntryId | null {
   const [track, unitSlug, first, second] = segments;
   if (!track || !unitSlug || !first) return null;
   const firstLower = first.toLowerCase();
+
+  const chapter = /^c(\d{2})-/.exec(firstLower);
+  if (chapter && !second) {
+    return { track, unitSlug, level: 1, chapter: Number(chapter[1]) };
+  }
 
   if (firstLower.startsWith("l1")) return { track, unitSlug, level: 1 };
   if (firstLower.startsWith("l2")) return { track, unitSlug, level: 2 };
@@ -67,6 +74,8 @@ export interface UnitContent {
   l2?: CurriculumEntry;
   l3?: CurriculumEntry;
   l3Parts: CurriculumEntry[];
+  /** Ordered chapter ladder; a unit uses either this or L1/L2/L3. */
+  chapters: CurriculumEntry[];
   exercises: ExerciseItem[];
   interactives: InteractiveDemoItem[];
 }
@@ -84,6 +93,7 @@ export async function getWrittenUnits(): Promise<UnitContent[]> {
         track,
         unitSlug,
         l3Parts: [],
+        chapters: [],
         exercises: [],
         interactives: [],
       });
@@ -95,7 +105,8 @@ export async function getWrittenUnits(): Promise<UnitContent[]> {
     const parsed = parseEntryId(entry.id);
     if (!parsed) continue;
     const unit = unitFor(parsed.track, parsed.unitSlug);
-    if (parsed.level === 1) unit.l1 = entry;
+    if (parsed.chapter !== undefined) unit.chapters.push(entry);
+    else if (parsed.level === 1) unit.l1 = entry;
     else if (parsed.level === 2) unit.l2 = entry;
     else if (parsed.level === 3 && !parsed.part) unit.l3 = entry;
     else if (parsed.level === 3 && parsed.part && parsed.part !== "00-index") {
@@ -126,6 +137,7 @@ export async function getWrittenUnits(): Promise<UnitContent[]> {
 
   for (const unit of byUnit.values()) {
     unit.l3Parts.sort((a, b) => a.id.localeCompare(b.id));
+    unit.chapters.sort((a, b) => a.id.localeCompare(b.id));
   }
 
   return [...byUnit.values()];

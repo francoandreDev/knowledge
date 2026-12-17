@@ -33,7 +33,7 @@ export type CodeVariant = {
 export type Variant = QuizVariant | CodeVariant;
 
 const WORKER_SOURCE = `
-    self.onmessage = (e) => {
+    self.onmessage = async (e) => {
       const { code, tests } = e.data;
 
       function expect(actual) {
@@ -65,7 +65,7 @@ const WORKER_SOURCE = `
       const results = [];
       for (const t of tests) {
         try {
-          eval(code + "\\n" + t.expr);
+          await eval(code + "\\n" + t.expr);
           results.push({ description: t.description, passed: true });
         } catch (err) {
           results.push({ description: t.description, passed: false, error: String((err && err.message) || err) });

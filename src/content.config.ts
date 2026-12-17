@@ -8,6 +8,8 @@ const curriculum = defineCollection({
   loader: glob({ pattern: "**/*.{md,mdx}", base: "./src/content" }),
   schema: z.object({
     title: z.string(),
+    // Chapter files only: difficulty step, 1 (from zero) to 3 (advanced).
+    level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   }),
 });
 
@@ -39,6 +41,29 @@ const tierFields = {
   reflection: z.string().optional(),
 };
 
+// The situation an exam question is asked in, drawn like an episode beat.
+const examScene = z.object({
+  set: z.enum(["shop", "office", "home", "night", "street", "servers", "cafe"]),
+  who: z.enum([
+    "you",
+    "aunt",
+    "friend",
+    "customer",
+    "boss",
+    "mentor",
+    "teammate",
+    "robot",
+  ]),
+  mood: z
+    .enum(["calm", "happy", "worried", "surprised", "thinking"])
+    .optional(),
+  line: z.string(),
+  name: z.string().optional(),
+  place: z.string().optional(),
+  // Checked by validate-content.mjs against the board types.
+  board: z.any().optional(),
+});
+
 const quizExercise = z.object({
   type: z.literal("quiz"),
   id: z.string(),
@@ -49,6 +74,7 @@ const quizExercise = z.object({
   choices: z.array(z.string()).min(2),
   correctIndex: z.number().int().min(0),
   explanation: z.string(),
+  scene: examScene.optional(),
   // Trusted HTML (a compact visual + one-line theory statement) shown in
   // the exercise's whiteboard reference panel, below the question — the
   // link from "got it wrong" back to the concept being tested. Optional,
@@ -85,6 +111,7 @@ const codeExercise = z.object({
   // not just the pass/fail signal.
   solution: z.string(),
   explanation: z.string(),
+  scene: examScene.optional(),
   reference: z.string().optional(),
   learnMore: z.string().optional(),
 });
