@@ -64,6 +64,8 @@ export type SetName =
 export interface Episode {
   id: string;
   set: SetName;
+  /** Overrides the default place names, e.g. a shop that is a bakery. */
+  places?: Partial<Record<SetName, string>>;
   cast: Actor[];
   names?: Partial<Record<Who | "narrator", string>>;
   start: string;
@@ -296,8 +298,8 @@ export const sceneMarkup = (text: string) =>
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 
 export const setNames: Record<SetName, string> = {
-  shop: "The bakery",
-  office: "Leo's office",
+  shop: "The shop",
+  office: "The office",
   home: "At home",
   night: "Night time",
   street: "In the street",

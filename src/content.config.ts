@@ -59,6 +59,7 @@ const examScene = z.object({
     .optional(),
   line: z.string(),
   name: z.string().optional(),
+  place: z.string().optional(),
   // Checked by validate-content.mjs against the board types.
   board: z.any().optional(),
 });

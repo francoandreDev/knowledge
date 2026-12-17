@@ -12,6 +12,7 @@ Someone who starts at zero in this topic (and has not necessarily programmed). P
 - Frontmatter: `title` and `level` (1 from zero, 2 building the model, 3 advanced). Levels only go up, one step at a time, and all three are used.
 - The `.mdx` is exactly the shape of the reference's `C01`: imports, `export const unit`, `<Episode script={script} />`, then the hidden notes and `<PracticeCheck>` block.
 - Keep a valid `interactives.json` demo (set its `level` to the step where its idea is taught; delete one that no longer fits). Its description must not mention removed content.
+- Places default to neutral names; set `places` (episodes) or `scene.place` (exam) when the setting needs its own, e.g. "The clinic".
 - Setting: one believable setting and cast per unit, different from other units (not the bakery). Rename the cast with `names` (episodes) and `scene.name` (exam); roles stay: `you` is the reader. Use `they` for unstated gender; never label levels "junior", "senior", "staff".
 - Size: per chapter one main decision with its wrong branches and at least one later decision, 25-45 beats in total. Depth follows the topic; do not pad.
 
