@@ -400,6 +400,8 @@ export function unknownIcons(board) {
   );
 }
 
+const MOODS = new Set(["calm", "happy", "worried", "surprised", "thinking"]);
+
 // A scripted scene: every road leads somewhere, every wrong choice explains
 // itself, and the ending can be reached from everywhere.
 export function episodeProblems({ start, nodes = {} }) {
@@ -409,7 +411,9 @@ export function episodeProblems({ start, nodes = {} }) {
   if (!nodes[start]) return [`start scene "${start}" does not exist`];
   for (const [id, n] of Object.entries(nodes)) {
     if (!n.beats?.length) problems.push(`scene "${id}" has no beats`);
-    for (const { board: b } of n.beats ?? []) {
+    for (const { board: b, mood } of n.beats ?? []) {
+      if (mood && !MOODS.has(mood))
+        problems.push(`scene "${id}": unknown mood "${mood}"`);
       if (!b) continue;
       const field = BOARD_FIELDS[b.type];
       if (!field || !b[field])
@@ -535,8 +539,13 @@ async function checkChapters(track, unitSlug, files) {
       if (/<(Story|Shot|Say|Picture)\b/.test(sources[i]))
         problems.push(`${key}/${file}: still uses the old story components.`);
     });
-    for (const e of exam)
+    for (const e of exam) {
       if (!e.scene) problems.push(`${key}: exam item "${e.id}" has no scene.`);
+      else if (e.scene.mood && !MOODS.has(e.scene.mood))
+        problems.push(
+          `${key}: exam item "${e.id}" has unknown mood "${e.scene.mood}".`,
+        );
+    }
   }
   if (stories === 0) problems.push(`${key}: no <Story> in any chapter.`);
   for (const topicId of new Set(exam.map((e) => e.topicId)))
