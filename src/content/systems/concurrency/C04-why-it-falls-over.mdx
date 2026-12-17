@@ -1,0 +1,90 @@
+---
+title: "Why servers fall over"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = { track: "systems", unitSlug: "concurrency" };
+
+The next sale opens in a week. Noor asks, "Will it cope?" You can answer with arithmetic, before anyone queues.
+
+## Arrivals against capacity
+
+Suppose building one page needs 50 ms of CPU, on one core. In one second (1000 ms) that core can build at most 1000 / 50 = **20 pages**. That is its **capacity**. The number that finishes per second is called **throughput**.
+
+Now suppose 25 requests arrive every second.
+
+| After      | Arrived | Finished | Still waiting | Wait for a newcomer   |
+| ---------- | ------- | -------- | ------------- | --------------------- |
+| 1 second   | 25      | 20       | 5             | a quarter of a second |
+| 10 seconds | 250     | 200      | 50            | 2.5 seconds           |
+| 60 seconds | 1500    | 1200     | 300           | 15 seconds            |
+
+Arriving faster than you can finish does not make things a bit slow. The queue **keeps growing** for as long as it lasts. Even below capacity, waits grow noticeably when the server is nearly full, because visitors arrive in bunches, not evenly.
+
+## The collapse
+
+Then it gets worse:
+
+- Every waiting request holds **memory** and an open connection. Enough of them and the process runs out and dies.
+- Impatient visitors press reload, and programs that call you **retry**. Arrivals rise just when you can least cope.
+- The server may spend time building pages for people who have already left.
+
+```mermaid
+flowchart TD
+    A["More arrivals than capacity"] --> B["Queue grows"]
+    B --> C["Waits grow long"]
+    C --> D["Visitors reload and retry"]
+    D --> A
+    B --> E["Memory fills, process may die"]
+```
+
+That loop is what "falling over" usually looks like.
+
+## Keeping the line bounded
+
+A server can **limit the queue**. When it is full, it answers at once "busy, try again shortly" (in web terms, status `503`). Some visitors are refused, but those accepted are served, and the process survives. A time limit on waiting does a similar job. The timeouts unit goes deeper.
+
+<Story id="sale-plan" title="Getting ready for the sale">
+<Scene id="start">
+
+You expect 60 page requests per second. One core can build 20. What do you plan?
+
+<Choice to="queue">
+  Let the waiting line be as long as it likes, so nobody is turned away.
+</Choice>
+<Choice to="retry">
+  Make the page reload itself every 2 seconds until it gets through.
+</Choice>
+<Choice to="plan">
+  Make each page cheaper, add cores, and cap the line with a polite "please
+  wait".
+</Choice>
+
+</Scene>
+<Scene id="queue" outcome="trap">
+
+Refusing nobody sounds kind, and in a small test it is. On the night, the line grows by 40 a second. People wait minutes, give up, and their requests are still being built. Memory fills and the process dies, so everyone is turned away.
+
+<Choice to="plan">Bound the line.</Choice>
+
+</Scene>
+<Scene id="retry" outcome="mistake">
+
+Every waiting visitor now sends another request every 2 seconds. You have multiplied the arrivals you already could not serve.
+
+<Choice to="plan">Reduce the pressure instead.</Choice>
+
+</Scene>
+<Scene id="plan" outcome="good">
+
+Keeping the finished seat plan for two seconds and reusing it cuts most of the calculation. A second core raises capacity. And the cap means that if you guessed wrong, the site slows politely instead of dying.
+
+</Scene>
+</Story>
+
+<PracticeCheck track={unit.track} unitSlug={unit.unitSlug} topicId="overload" />

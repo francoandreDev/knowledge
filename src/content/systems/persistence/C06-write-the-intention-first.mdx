@@ -1,0 +1,90 @@
+---
+title: "Write it in the journal first"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "persistence",
+};
+
+The list grows: stock of pills, each dog's dose, each day's history. One action now changes three files: add to Bruno's history, subtract a pill from stock, mark the dose as done. A crash in the middle leaves a pill missing from stock but no record of who got it.
+
+## The log
+
+Before changing anything, write **one entry** describing the whole change at the end of a special file, and `fsync` it. Only then update the other files. This file is a **write-ahead log** (WAL): "write ahead" of the real change.
+
+```mermaid
+flowchart TD
+    A["Append entry to the log"] --> B["fsync the log (the commit point)"]
+    B --> C["Reply: recorded"]
+    C --> D["Update the other files, whenever convenient"]
+```
+
+The moment the log's `fsync` succeeds is the **commit point**: the change now counts. If a crash comes later, at restart the program reads the log and redoes what is missing. This is **replay**. If the crash comes earlier, nobody was told the change counted: the entry may be missing or cut off, and then it does not count (if it did reach the disk whole, replay applies it).
+
+Adding to the end of one file is also cheaper than changing many places on the disk.
+
+## Replay must be safe to repeat
+
+At restart you may not know whether an entry was already applied. So applying it twice must do no harm.
+
+| Entry                        | Applied twice                 |
+| ---------------------------- | ----------------------------- |
+| "subtract 1 pill from stock" | 2 pills gone: wrong           |
+| "stock is now 19"            | Still 19: fine                |
+| "dose number 57 was given"   | Ignore if 57 is already there |
+
+## Databases
+
+A **database** is a program that stores data for other programs and takes care of all this. A **transaction** is a group of changes that happen all together or not at all. Once a database says a transaction is **committed**, it should survive a crash: this is the **D** (durability) in the set of guarantees called **ACID**. Many databases use a write-ahead log to do it.
+
+Check the settings, though. Several databases offer a faster mode that answers before syncing and can lose the latest commits in a power cut.
+
+<Story id="three-files" title="Three changes, one crash">
+<Scene id="start">
+
+The power fails right after the log entry was synced, before the three files changed. What should the restarted program do?
+
+<Choice to="drop">
+  Delete the last log entry, since the files do not show it.
+</Choice>
+<Choice to="replay">
+  Read the log and apply whatever the files are missing.
+</Choice>
+<Choice to="ask">
+  Trust the files and use the log only if someone complains.
+</Choice>
+
+</Scene>
+<Scene id="drop" outcome="mistake">
+
+The volunteer already saw "recorded". Deleting the entry breaks that promise: the log is the truth and the files are a summary of it.
+
+<Choice to="replay">Catch the files up.</Choice>
+
+</Scene>
+<Scene id="ask" outcome="trap">
+
+Everything seems normal until the stock count is off and a dose looks missing, weeks later. Nobody can say which crash caused it.
+
+<Choice to="replay">Replay at every start.</Choice>
+
+</Scene>
+<Scene id="replay" outcome="good">
+
+The entry says "dose 57: Bruno, stock now 19". Applying it sets those values, and doing it twice changes nothing. All three files agree again.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="write-ahead-log"
+/>

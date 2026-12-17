@@ -1,0 +1,113 @@
+---
+title: "Trying again without making it worse"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "timeouts",
+};
+
+The timeout works. Now you notice something else: a few times an hour, one card check fails, and the same check a moment later succeeds. Readers see an error for nothing. Should the website just try again?
+
+Recap: your website calls the membership service and gives up after 1 second.
+
+## Which failures deserve another try?
+
+A **retry** is making the same call again after it failed. It helps only if the next attempt can end differently. A web response carries a number called a **status code** that says what happened.
+
+| Failure                                       | Will it pass by itself?          | Retry?                      |
+| --------------------------------------------- | -------------------------------- | --------------------------- |
+| Timeout, or `503` ("not available right now") | It may                           | Yes                         |
+| `429` ("too many requests")                   | Yes, after a pause               | Yes, after waiting as asked |
+| `400` ("your request is wrong")               | No, the same request stays wrong | No                          |
+
+A failure that may pass by itself is called **transient**.
+
+## Is it safe to do it twice?
+
+Remember: a timeout means "I do not know". The first attempt may have worked. So ask what happens if the action runs twice.
+
+An action is **idempotent** when doing it several times has the same effect as doing it once. "Is this card valid?" is idempotent. "Set my address to 3 Elm Street" is too. "Charge a late fee of 2 euros" is not: twice means 4 euros. To retry that safely, the request needs a label, an **idempotency key**, that stays the same on every attempt, and the receiver must use it to ignore repeats.
+
+## Waiting between attempts
+
+Retrying instantly gives a struggling service more work at its worst moment. Healthy retries have three rules:
+
+1. **A limit** on the number of attempts, for example 3.
+2. **Backoff**: wait longer each time, for example 100, then 200, then 400 milliseconds.
+3. **Jitter**: add randomness to the wait. If 1000 readers fail at the same instant and all wait exactly 100 milliseconds, all 1000 return at the same instant. Random waits spread them out.
+
+```mermaid
+sequenceDiagram
+    participant W as Website
+    participant M as Membership
+    W->>M: attempt 1
+    M--xW: 503
+    Note over W: wait about 100 ms
+    W->>M: attempt 2
+    M--xW: 503
+    Note over W: wait about 200 ms
+    W->>M: attempt 3
+    M-->>W: valid
+```
+
+## Retries multiply
+
+Programs often call programs that call programs. If each one makes up to 3 attempts, the numbers multiply:
+
+| Layers that each make 3 attempts | Calls reaching the last service, at worst |
+| -------------------------------- | ----------------------------------------- |
+| 1                                | 3                                         |
+| 2                                | 9                                         |
+| 3                                | 27                                        |
+
+So decide on one place that retries, not every place.
+
+<Story id="late-fee" title="The late fee">
+<Scene id="start">
+
+The "pay late fee" request timed out. What should the website do?
+
+<Choice to="again">Send it again at once, up to five times.</Choice>
+<Choice to="never">Never retry anything that timed out.</Choice>
+<Choice to="key">Retry with the same idempotency key, after a pause.</Choice>
+
+</Scene>
+<Scene id="again" outcome="trap">
+
+In testing it looks great: errors disappear. But some of those first attempts had already charged the reader, only slowly. On Monday a reader shows you five charges for one late book.
+
+<Choice to="key">Make repeats harmless first.</Choice>
+
+</Scene>
+<Scene id="never" outcome="mistake">
+
+Nobody is charged twice, but every small hiccup now reaches the reader, including harmless card checks that a second attempt would have solved. The rule is too blunt. The question is whether repeating is safe.
+
+<Choice to="key">Make the retry safe.</Choice>
+
+</Scene>
+<Scene id="key" outcome="good">
+
+The payment service sees the same key, recognises a repeat and does not charge again. The pause gives it room to recover. This only works if the receiver really checks the key, so confirm that before relying on it.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="retry-safety"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="backoff-jitter"
+/>

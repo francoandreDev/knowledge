@@ -1,0 +1,98 @@
+---
+title: "Saying no at the door"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "timeouts",
+};
+
+School exams start. Students hammer the website, ten times the usual traffic. Nothing you depend on is broken. _You_ are the slow dependency now.
+
+## The queue that hides the problem
+
+When all workers are busy, new requests usually wait in a line called a **queue**. A queue is fine for a short rush. But suppose 100 requests arrive each second and you can finish 80:
+
+| After      | Requests waiting | Extra wait for a newcomer |
+| ---------- | ---------------- | ------------------------- |
+| 10 seconds | 200              | 2.5 seconds               |
+| 1 minute   | 1200             | 15 seconds                |
+| 10 minutes | 12000            | 150 seconds               |
+
+A queue with no limit (**unbounded**) accepts everything. The waits grow, memory fills, and by the time a request is served its reader has given up. The server works hard on answers nobody will read.
+
+## Backpressure
+
+**Backpressure** means an overloaded part pushes back, so that less work arrives or less work is accepted. Writing "we are overloaded" in a log file is not backpressure: nothing changes.
+
+| Way of pushing back                                                           | What it does                                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **Reject** with `429` (you are asking too often) or `503` (not available now) | The caller learns immediately and can wait                   |
+| **Bounded queue**                                                             | A line with a maximum length; beyond it, new work is refused |
+| **Load shedding**                                                             | Drop less important work to keep important work              |
+| **Pause the sender**                                                          | Stop reading new work until caught up, so the sender waits   |
+
+Backpressure needs a cooperative caller. A client that receives `429` and retries instantly in a loop keeps the pressure exactly where it was. That is why the backoff from earlier matters on both sides.
+
+```mermaid
+flowchart LR
+    A[Request arrives] --> B{Room in the queue?}
+    B -->|yes| C[Wait for a worker]
+    B -->|no| D[Answer 503 at once]
+```
+
+<Story id="exams" title="Exam week">
+<Scene id="start">
+
+The queue keeps growing. What do you change?
+
+<Choice to="bigger">
+  Make the queue ten times longer so nobody is turned away.
+</Choice>
+<Choice to="log">Add a warning to the logs when the queue is long.</Choice>
+<Choice to="shed">
+  Limit the queue and switch off book recommendations first.
+</Choice>
+
+</Scene>
+<Scene id="bigger" outcome="trap">
+
+No errors appear, so the graphs look healthy. In reality readers wait minutes, reload the page, and each reload adds another request to the line.
+
+<Choice to="shed">Refuse some work instead of hoarding it.</Choice>
+
+</Scene>
+<Scene id="log" outcome="mistake">
+
+Now you can watch the collapse in detail. A warning helps a person notice, but the same number of requests keeps arriving.
+
+<Choice to="shed">Change what the server accepts.</Choice>
+
+</Scene>
+<Scene id="shed" outcome="good">
+
+Recommendations are nice; reserving a book is the point. Dropping the first frees workers for the second. When even that is not enough, the extra requests get a quick `503` and a message to try again shortly.
+
+</Scene>
+</Story>
+
+## The four tools side by side
+
+| Question                                 | Tool                          |
+| ---------------------------------------- | ----------------------------- |
+| How long will I wait for one call?       | Timeout                       |
+| Is it worth one more try?                | Retry with backoff and jitter |
+| When should I stop calling?              | Circuit breaker               |
+| How do I stop taking more than I can do? | Backpressure                  |
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="backpressure"
+/>

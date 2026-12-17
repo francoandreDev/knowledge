@@ -1,0 +1,100 @@
+---
+title: "How isolated? Levels and their trade-offs"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "transactions",
+};
+
+The manager runs an evening report: total money taken, then the list of sales. The two do not add up, although nobody made a mistake. Sales were being committed while the report ran.
+
+Complete isolation would have every transaction behave as if it ran alone. That costs waiting or repeated work, so databases let you choose how much you need.
+
+## Three ways to see something odd
+
+These oddities are called **anomalies**.
+
+| Anomaly                 | What happens                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| **Dirty read**          | You read another transaction's change before it commits. It may then roll back   |
+| **Non-repeatable read** | You read one row twice and get different values, since another committed between |
+| **Phantom read**        | You repeat a search and new rows appear (or vanish), committed by another        |
+
+A non-repeatable read is about a row you already saw **changing**. A phantom is about **which rows match** your search.
+
+## The four levels
+
+The SQL standard names four **isolation levels** by which anomalies they allow.
+
+| Level            | Dirty read | Non-repeatable read | Phantom   |
+| ---------------- | ---------- | ------------------- | --------- |
+| Read uncommitted | Possible   | Possible            | Possible  |
+| Read committed   | Prevented  | Possible            | Possible  |
+| Repeatable read  | Prevented  | Prevented           | Possible  |
+| Serializable     | Prevented  | Prevented           | Prevented |
+
+**Serializable** is the strongest: the result is the same as if the transactions had run one after another, in some order. That also rules out lost updates.
+
+Real databases differ from the table, often by being stricter, and their defaults differ: PostgreSQL starts at read committed, MySQL (with its usual InnoDB storage) at repeatable read. The same level name may or may not catch a lost update. Read the manual of the one you use.
+
+You choose per transaction, for example `BEGIN ISOLATION LEVEL SERIALIZABLE;` in PostgreSQL.
+
+## The price: waiting, retrying, deadlock
+
+A strict database may refuse a commit with a "serialization failure". Your program should then run the **whole transaction again**, reading afresh, a limited number of times.
+
+Locks bring another risk. Transaction A locks seat 1 and waits for seat 2. Transaction B locks seat 2 and waits for seat 1. Neither can move: a **deadlock**.
+
+```mermaid
+flowchart LR
+    A["Transaction A"] -->|"waits for seat 2"| B["Transaction B"]
+    B -->|"waits for seat 1"| A
+```
+
+The database notices and cancels one, which your program retries. You prevent most deadlocks by always locking things **in the same order**, for example by seat number, and by keeping transactions short. Never keep one open while waiting for a person to decide.
+
+<Story id="report" title="Choosing for the report">
+<Scene id="start">
+
+The report reads many tables and changes nothing. It must add up.
+
+<Choice to="lockall">Lock every table until the report ends.</Choice>
+<Choice to="snap">
+  Run it in one transaction at a level giving a stable view.
+</Choice>
+<Choice to="pieces">Run each query on its own, quickly.</Choice>
+
+</Scene>
+<Scene id="lockall" outcome="mistake">
+
+The report adds up. The box office freezes for its whole duration, on a show night.
+
+<Choice to="snap">Read a stable view without stopping sales.</Choice>
+
+</Scene>
+<Scene id="pieces" outcome="trap">
+
+On a quiet evening the totals match, so it seems solved. On a busy one a sale lands between two queries again.
+
+<Choice to="snap">Make the queries see one moment.</Choice>
+
+</Scene>
+<Scene id="snap" outcome="good">
+
+In many databases, a transaction at repeatable read or serializable reads a **snapshot**: the data as it was at one moment, while sales continue. You confirm that yours does, and the totals agree.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="isolation-levels"
+/>

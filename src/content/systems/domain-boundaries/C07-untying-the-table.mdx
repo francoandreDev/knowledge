@@ -1,0 +1,96 @@
+---
+title: "Untying the shared table"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "domain-boundaries",
+};
+
+One table stands between you and a clean line. Who should own `order_items`?
+
+## One writer
+
+Give each table one **owner**: the only one allowed to write it. Others ask the owner, or keep their own copy of what they need.
+
+Orders decides what was bought, so Orders owns `order_items`. Shipping only needs to know what to send, so it gets its own table, `shipment_items`.
+
+How does Shipping learn about new orders? Orders sends an **event**: a message saying something happened, here `OrderPlaced`, with the items. Shipping receives it and writes its own rows.
+
+```mermaid
+flowchart LR
+    subgraph before["Before"]
+        O1["Orders"] --> T1[("order_items")]
+        S1["Shipping"] --> T1
+    end
+    subgraph after["After"]
+        O2["Orders"] --> T2[("order_items")]
+        O2 -->|"OrderPlaced event"| S2["Shipping"]
+        S2 --> T3[("shipment_items")]
+    end
+    before ~~~ after
+```
+
+What Shipping **wrote** into `order_items` before (say, "this item was sent") goes into its own table too, and Orders hears about it through an event such as `ItemShipped`. Reporting must also stop reading the table directly, and get its data from events or an API.
+
+## What the copy costs
+
+| New concern            | Why                        | Usual answer                                |
+| ---------------------- | -------------------------- | ------------------------------------------- |
+| The copy lags behind   | The event takes time       | Accept a short delay where the business can |
+| An event is lost       | Networks and programs fail | Store it and retry until it is confirmed    |
+| An event arrives twice | Retries repeat messages    | Make handling it twice harmless             |
+| Copies drift apart     | Bugs happen                | Compare them regularly and repair           |
+
+Other ways exist. Shipping could **ask** Orders through an API each time: no copy, but Shipping now stops when Orders is down. Or the group could **grow** to take in the other users of the table, if they truly belong together.
+
+## Then move, gradually
+
+With the data untied, move the group out with the **strangler fig** approach (it has its own unit): put something in front that directs each request to the old code or the new service, move a small part, watch it, and keep a way back. Do the data work first: a front door cannot hide two programs writing one table.
+
+<Story id="untie" title="The quick version">
+<Scene id="start">
+
+Time is short. A colleague suggests a way to ship this week.
+
+<Choice to="both">
+  Run Shipping as a service, still writing `order_items` itself.
+</Choice>
+<Choice to="fire">Send the event once and assume it always arrives.</Choice>
+<Choice to="own">
+  Give Shipping its own table, fed by events that are retried.
+</Choice>
+
+</Scene>
+<Scene id="both" outcome="trap">
+
+It works on the first day, and it looks like a service. But two programs still write one table. Neither can change it alone, and they must now be updated together: the costs of two services and the ties of one.
+
+<Choice to="own">Give the table one writer.</Choice>
+
+</Scene>
+<Scene id="fire" outcome="mistake">
+
+One restart at the wrong moment and an order is never packed. Nothing shows an error; a customer just waits.
+
+<Choice to="own">Plan for loss and repeats.</Choice>
+
+</Scene>
+<Scene id="own" outcome="good">
+
+It takes longer. At the end, each table has one writer, and you can move Shipping and Fulfillment with a way back.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="fixing-shared-data"
+/>

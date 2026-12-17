@@ -45,6 +45,8 @@ If `bun run check` fails, fix the root cause — don't work around it by skippin
 
 ## Non-negotiable generation rules
 
+> **Chapter ladder (replaces L1/L2/L3, decided by the user).** New and rewritten units are a ladder of chapters `C01-…mdx` with branching stories, written for a reader who starts at zero. `docs/AUTHORING.md` is the authority on files, chapters, stories and questions; where rules 4, 4b, 5, 5b, the exercise counts, or the LevelIntro/Checkpoint section below disagree with it, `docs/AUTHORING.md` wins. L1/L2/L3 units still render until migrated.
+
 1. **All content is written in English.** No exceptions, regardless of the language the session is conducted in.
 2. **One unit per session.** A "unit" is a single problem→solution item from `ROADMAP.md`. Do not generate multiple units in one session unless the user explicitly asks to batch.
 3. **No explicit level labels.** Never write "junior", "mid", "senior", or "staff" as a tag, folder name, or heading inside a unit. The progression toward staff-level is expressed through the growing complexity and stakes of the problems themselves — not through a label. It's fine to reference these words narratively if genuinely relevant (e.g. quoting a real title in an example), but never as a classification device.

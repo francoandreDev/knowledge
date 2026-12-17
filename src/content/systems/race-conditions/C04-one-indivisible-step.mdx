@@ -1,0 +1,102 @@
+---
+title: "One indivisible step"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "race-conditions",
+};
+
+The theatre keeps its seat counts in a **database**, a program that stores data and answers requests to read or change it. Its language is called **SQL**. You want one instruction that both checks and changes.
+
+## Atomic
+
+An operation is **atomic** when nobody else can catch it halfway. From the outside it has either not happened or completely happened. (The word comes from the Greek for "cannot be cut".)
+
+## A conditional update
+
+Read this piece by piece:
+
+```sql
+UPDATE shows SET seats = seats - 1
+WHERE id = 7 AND seats > 0;
+```
+
+| Piece                   | Meaning                                |
+| ----------------------- | -------------------------------------- |
+| `UPDATE shows`          | Change rows in the `shows` table       |
+| `SET seats = seats - 1` | New value: the current value minus one |
+| `WHERE id = 7`          | Only the show with id 7                |
+| `AND seats > 0`         | And only if a seat is still there      |
+
+The database checks and changes that row as one step. If two such updates arrive together for the same row, one goes first and the other waits, then looks at the **new** value.
+
+Then the database reports **how many rows changed**:
+
+```mermaid
+flowchart LR
+    U["Run the update"] --> Q{"Rows changed?"}
+    Q -->|1| Y["The seat is yours"]
+    Q -->|0| N["Sold out"]
+```
+
+Zero rows is not a crash. It is the honest answer "you lost". The program must **read it**.
+
+Compare with the broken way: the program reads `seats`, computes `1 - 1` itself, and writes `SET seats = 0`. That writes a number worked out from old information.
+
+## Let the database refuse duplicates
+
+For "this username must be free" or "seat B4 once per show", add a **unique constraint**: a rule that the database will not store two rows with the same value (or the same pair of values). Then you do not check first. You try to insert the row, and handle the refusal.
+
+## A warning about transactions
+
+A **transaction** groups several changes so they all happen or none do. It is tempting to think "I wrapped read and write in a transaction, so I am safe". Not necessarily. With the default settings of many databases, two transactions can both read the same old value. Transactions protect different things depending on their **isolation level** (how strictly they are kept apart), so never assume.
+
+<Story id="the-update" title="The new purchase code">
+<Scene id="start">
+
+Kai writes the purchase. Which do you accept?
+
+<Choice to="absolute">
+  Read seats, subtract in the program, save the result.
+</Choice>
+<Choice to="blind">
+  Run the conditional update, then always reply "Success".
+</Choice>
+<Choice to="check">
+  Run the conditional update and reply based on rows changed.
+</Choice>
+
+</Scene>
+<Scene id="absolute" outcome="mistake">
+
+This is the original bug written in SQL. Two requests read 1, both compute 0, both save 0. Moving code into a database does not make two steps into one.
+
+<Choice to="check">Let the database do the arithmetic and the check.</Choice>
+
+</Scene>
+<Scene id="blind" outcome="trap">
+
+The count can no longer go below zero, so it looks fixed. But the loser's update changed nothing, and they were still told "Success" and charged. The data is right and the promise is wrong.
+
+<Choice to="check">Read the answer.</Choice>
+
+</Scene>
+<Scene id="check" outcome="good">
+
+Lena's update changes 1 row. Omar's changes 0, and Omar sees "Sold out". Nobody waited in the program, and nothing was promised twice.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="atomic-operations"
+/>

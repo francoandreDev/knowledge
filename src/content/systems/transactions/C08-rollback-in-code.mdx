@@ -1,0 +1,115 @@
+---
+title: "Building commit and rollback in code"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "transactions",
+};
+
+A new volunteer says: "BEGIN and ROLLBACK feel like magic." You build a tiny version in code. It is a teaching model, not how real databases are built. No programming experience is assumed.
+
+## Just enough JavaScript
+
+A **program** is instructions run from top to bottom, here in **JavaScript**.
+
+```js
+const store = { balance: 50, tickets: [] };
+```
+
+`const` gives a value a name. `{...}` is an **object**: named values, read with a dot (`store.balance`). `[]` is an empty **array**, a list; `store.tickets.push("B5")` adds to its end, and `.length` counts the items.
+
+```js
+store.balance = store.balance - 30; // change a value
+store.balance -= 5; // shorter way to subtract
+```
+
+A **function** is named instructions; its inputs go in the brackets and `return` hands back a result. A function can be an input to another function. A short way to write one is `(draft) => { ... }`. `if (...)` runs its block only when the condition is true, `!` means "not", and `<`, `>` and `>=` compare two numbers (`>=` means "at least"). `true` and `false` are the two yes/no values.
+
+```js
+function sell(draft) {
+  draft.balance -= 30;
+  if (draft.balance < 0) {
+    throw new Error("Not enough money");
+  }
+}
+```
+
+`throw` reports a failure and stops at once. Code can catch it:
+
+```js
+try {
+  sell(store);
+} catch (error) {
+  // runs only if something above threw
+}
+```
+
+`error.message` is the text given to the error.
+
+## The broken version
+
+Run `sell(store)` on the real data when the balance is 20. The subtraction happens, then the throw. Catching the error does not put the money back: the balance stays at minus 10.
+
+## A private draft
+
+Work on a copy, and replace the real data only if everything succeeds. `structuredClone(x)` makes a complete separate copy, and `Object.assign(a, b)` writes the values of `b` into `a`.
+
+```js
+function runTransaction(store, operation, isValid) {
+  const draft = structuredClone(store);
+  try {
+    operation(draft);
+    if (isValid && !isValid(draft)) {
+      throw new Error("Rule broken");
+    }
+    Object.assign(store, draft); // commit
+    return true;
+  } catch (error) {
+    return false; // rollback: the draft is simply thrown away
+  }
+}
+```
+
+`&&` means "and". `isValid` is a function that checks the invariants. There is one line that changes the real data, and every failure jumps past it. Real databases usually work differently, using their logs and versions, but the promise is the same.
+
+<Story id="draft" title="The shortcut copy">
+<Scene id="start">
+
+A colleague replaces `const draft = structuredClone(store);` with `const draft = store;`, "to skip the copying". The successful sales all look fine.
+
+<Choice to="fine">Leave it, since the results are right.</Choice>
+<Choice to="draft">Keep a real, separate copy as the draft.</Choice>
+
+</Scene>
+<Scene id="fine" outcome="trap">
+
+A sale with too little money throws, and `runTransaction` returns false. But `draft` was only a second name for the real data, so the balance has already changed, and the final copy step never had a say. Success hid the bug; only a failure shows it.
+
+<Choice to="draft">Go back to a real copy.</Choice>
+
+</Scene>
+<Scene id="draft" outcome="good">
+
+With `structuredClone` back, a failure leaves the real data exactly as it was. Always test the failing path, not only the successful one.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="reading-transaction-code"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="rollback-code"
+/>

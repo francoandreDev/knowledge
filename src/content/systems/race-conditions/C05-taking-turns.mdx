@@ -1,0 +1,109 @@
+---
+title: "Taking turns with a lock"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "race-conditions",
+};
+
+The theatre adds numbered seats and a family package: it needs three adjacent seats, a price rule and a voucher, checked together. That does not fit in one simple update. You need others to **wait**.
+
+## A lock
+
+A **lock** (also called a **mutex**, short for "mutual exclusion") is a marker that only one request can hold at a time. It is like the key to a single fitting room.
+
+1. **Acquire** the lock. If someone holds it, wait.
+2. Do the critical section.
+3. **Release** the lock, so the next one can enter.
+
+```mermaid
+sequenceDiagram
+    participant L as Lena
+    participant K as Lock
+    participant O as Omar
+    L->>K: acquire
+    K-->>L: granted
+    O->>K: acquire
+    Note over O: waits
+    L->>L: read, check, write
+    L->>K: release
+    K-->>O: granted
+    O->>O: read 0, sold out
+```
+
+## Three rules
+
+1. **Everyone must use it.** A lock only stops those who ask for it. An admin script that edits seats directly walks straight past.
+2. **Always release it**, also when something fails halfway. Otherwise everybody waits for ever.
+3. **Keep it small.** Lock only what is shared, for only as long as needed. One lock for the whole theatre makes buyers of different shows queue for each other. One lock **per show** is better.
+
+## A database row lock
+
+The database can lock rows for you inside a transaction:
+
+```sql
+BEGIN;
+SELECT seats FROM shows WHERE id = 7 FOR UPDATE;
+-- the program decides, then:
+UPDATE shows SET seats = seats - 1 WHERE id = 7;
+COMMIT;
+```
+
+`BEGIN` starts a transaction. `FOR UPDATE` locks the row just read: another request asking the same way must wait. `COMMIT` saves the changes and releases the lock. A line starting with `--` is a comment.
+
+## Waiting or retrying
+
+A lock assumes conflict is likely and makes people wait first. That is called **pessimistic** locking. The alternative, **optimistic** locking, lets everyone proceed and checks at the end. Each row has a version number:
+
+```sql
+UPDATE bookings SET note = 'window', version = 4
+WHERE id = 12 AND version = 3;
+```
+
+"Save my change only if nobody has changed this since I read version 3." If 0 rows change, someone else got there first: read again and retry, or tell the user. It suits conflicts that are rare, like two staff editing the same booking.
+
+| Tool               | Good when                              | Price                       |
+| ------------------ | -------------------------------------- | --------------------------- |
+| Single atomic step | The check and change fit one statement | Only works for simple rules |
+| Lock               | Several steps, conflicts likely        | Others wait                 |
+| Version check      | Conflicts are rare                     | Losers must redo their work |
+
+<Story id="family" title="The family package">
+<Scene id="start">
+
+You must protect the three-seat booking. What do you choose?
+
+<Choice to="global">One lock for every booking in the theatre.</Choice>
+<Choice to="show">One lock per show, around the check and the write.</Choice>
+<Choice to="ui">Grey out the Buy button after one click.</Choice>
+
+</Scene>
+<Scene id="global" outcome="mistake">
+
+It is correct, and on sale night the queue stretches across every show. Someone buying for March waits for someone buying for Saturday, although they share no data.
+
+<Choice to="show">Lock only what is shared.</Choice>
+
+</Scene>
+<Scene id="ui" outcome="trap">
+
+One person can no longer double-click, so your demo passes. Lena and Omar use two different phones. A rule in the browser cannot order requests from different people.
+
+<Choice to="show">Protect the data on the server side.</Choice>
+
+</Scene>
+<Scene id="show" outcome="good">
+
+Buyers of one show take turns for a moment. Buyers of other shows are unaffected.
+
+</Scene>
+</Story>
+
+<PracticeCheck track={unit.track} unitSlug={unit.unitSlug} topicId="locks" />

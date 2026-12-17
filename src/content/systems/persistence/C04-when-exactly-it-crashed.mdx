@@ -1,0 +1,93 @@
+---
+title: "When exactly did it stop?"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "persistence",
+};
+
+The shelter now has two computers and several programs, and every few weeks something stops halfway. Nadia wants to know, each time, what she can trust. You make a table of **moments**.
+
+A quick recap: `write` hands data to the operating system's page cache (memory); `fsync` returns only when the data is on the disk.
+
+## The timeline of one dose
+
+```mermaid
+sequenceDiagram
+    participant V as Volunteer
+    participant P as Program
+    participant O as Operating system
+    participant D as Disk
+    V->>P: Record dose
+    P->>O: write
+    O-->>P: done (in page cache)
+    P->>O: fsync
+    O->>D: store it
+    D-->>O: stored
+    O-->>P: done
+    P-->>V: green tick
+```
+
+| The stop happens              | Program crash only                   | Power cut                          |
+| ----------------------------- | ------------------------------------ | ---------------------------------- |
+| Before `write`                | Dose lost                            | Dose lost                          |
+| After `write`, before `fsync` | Dose normally reaches the disk later | Dose may be lost, fully or in part |
+| After `fsync` succeeded       | Dose safe                            | Dose safe                          |
+
+"May be lost" matters. The operating system writes the page cache out on its own from time to time, so the data **might** already be on the disk. You cannot count on it, and a test that happens to survive proves nothing.
+
+Look at the tick: in every row where the dose can be lost, the volunteer has not seen a tick yet. That is the whole point of the order **write, fsync, then answer**. A dose without a tick is "unknown": check the file.
+
+## The limits of the promise
+
+- `fsync` covers the file you called it on, and the data written before the call.
+- Disks have their own small memory. A proper `fsync` asks the disk to empty it, but some cheap drives or settings claim "stored" too early.
+- A disk can break or the building can burn. Durable against a power cut is not the same as never lost. That needs copies elsewhere (chapter 9).
+
+<Story id="friday" title="Friday's gap">
+<Scene id="start">
+
+After a power cut, a dose with no tick is missing from the file. A volunteer says: "I pressed Record, so give me credit: it was given." What do you do?
+
+<Choice to="assume">Add it as given. The program had surely written it.</Choice>
+<Choice to="check">
+  Treat it as unknown and confirm with the person who gave it.
+</Choice>
+<Choice to="rerun">
+  Switch off `fsync` so ticks come sooner and this cannot happen.
+</Choice>
+
+</Scene>
+<Scene id="assume" outcome="mistake">
+
+Pressing the button proves nothing about the pill. The volunteer may have pressed first and been interrupted by the lights going out. The file must not say more than is known.
+
+<Choice to="check">Ask.</Choice>
+
+</Scene>
+<Scene id="rerun" outcome="trap">
+
+Ticks come sooner, and now they are lies: a tick can be followed by a lost entry. A visible gap turned into an invisible one.
+
+<Choice to="check">Keep the promise honest.</Choice>
+
+</Scene>
+<Scene id="check" outcome="good">
+
+The volunteer was interrupted before reaching the dog. The missing tick told the truth: nothing was promised. Bruno gets his pill once.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="crash-timing"
+/>

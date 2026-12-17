@@ -1,0 +1,148 @@
+---
+title: "Your first code: the fix, written out"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "query-planning",
+};
+
+The library app is written in JavaScript. To review Kai's change you need to read a little of it. Five ideas, one at a time.
+
+## Values, lists, records
+
+```js
+const title = "Atlas";
+const ids = [2, 1, 2];
+const loan = { id: 901, memberId: 2 };
+```
+
+`const` gives a name to a value. `"Atlas"` is text, called a **string**. `[2, 1, 2]` is a list, called an **array**. `{ ... }` is an **object**: a record with named fields. `loan.memberId` reads one field and gives `2`.
+
+## Functions and loops
+
+```js
+function memberIdsOf(loans) {
+  const result = [];
+  for (const loan of loans) {
+    result.push(loan.memberId);
+  }
+  return result;
+}
+```
+
+A **function** is a named recipe. `loans` is its input and `return` hands back the result. `for (const loan of loans)` repeats the lines inside `{ }` once for each item. `push` adds an item at the end of a list.
+
+## A Map: a lookup table
+
+```js
+const names = new Map();
+names.set(2, "Bruno");
+names.get(2); // "Bruno"
+names.has(7); // false
+```
+
+A **Map** stores pairs: a key and its value. `set` stores, `get` looks up, `has` asks whether the key exists. `get` for a missing key gives `undefined`, which means "no value". Looking up in a Map does not travel anywhere: it happens inside the app.
+
+## The slow version
+
+`await` means "send this and wait for the answer". Here `db.query` stands for "ask the database". The `?` is a blank that the value in the list fills in.
+
+```js
+for (const loan of loans) {
+  const member = await db.query("SELECT name FROM members WHERE id = ?", [
+    loan.memberId,
+  ]);
+  loan.name = member.name;
+}
+```
+
+A query inside a loop. That is the shape of N+1. Some tools that build queries for you (often called ORMs) can hide it: reading `loan.member.name` may quietly send a query.
+
+## The fixed version
+
+Fetch the members once, build a Map, then look up.
+
+```js
+function attachNames(loans, members) {
+  const byId = new Map();
+  for (const member of members) {
+    byId.set(member.id, member.name);
+  }
+  const result = [];
+  for (const loan of loans) {
+    const name = byId.has(loan.memberId) ? byId.get(loan.memberId) : "unknown";
+    result.push({ book: loan.book, name: name });
+  }
+  return result;
+}
+```
+
+`condition ? a : b` means "if the condition is true use `a`, otherwise `b`".
+
+## One member, many loans
+
+Now the other direction: each member with **all** their loans. One key, many values. So each Map value must be a list.
+
+```js
+function loansByMember(loans) {
+  const groups = new Map();
+  for (const loan of loans) {
+    if (!groups.has(loan.memberId)) {
+      groups.set(loan.memberId, []);
+    }
+    groups.get(loan.memberId).push(loan);
+  }
+  return groups;
+}
+```
+
+`if (...)` runs its block only when the condition is true. `!` means "not". So: if there is no list yet for this member, start an empty one. Then add the loan to it.
+
+<Story id="grouping" title="The vanishing loans">
+<Scene id="start">
+
+Kai needs every member's loans. Which line goes inside the loop?
+
+<Choice to="overwrite">`groups.set(loan.memberId, loan);`</Choice>
+<Choice to="group">Start a list if missing, then push the loan onto it.</Choice>
+<Choice to="query">Query each member's loans separately.</Choice>
+
+</Scene>
+<Scene id="overwrite" outcome="trap">
+
+No error, and every member shows exactly one loan. `set` replaces the old value for that key, so only the last loan survives. With test data of one loan each, this passes.
+
+<Choice to="group">Keep a list per member.</Choice>
+
+</Scene>
+<Scene id="query" outcome="mistake">
+
+The data is correct and the log floods again: one query per member. You rebuilt N+1 in the other direction.
+
+<Choice to="group">Fetch once, group in memory.</Choice>
+
+</Scene>
+<Scene id="group" outcome="good">
+
+One query for the loans, then grouping in the app. A member with no loans has no entry, so `groups.get(id)` is `undefined` for them: treat that as an empty list.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="lookup-map-join"
+/>
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="batching-shapes"
+/>

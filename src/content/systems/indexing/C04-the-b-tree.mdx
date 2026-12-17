@@ -1,0 +1,95 @@
+---
+title: "The B-tree: the usual index"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "indexing",
+};
+
+The library now wants a new report: "every loan due between the 1st and the 7th of March, oldest first". You wonder whether an index can answer a question about a whole **stretch** of values, and not only one exact value.
+
+## Why not just a sorted list?
+
+A sorted list is easy to search but hard to keep. To insert one new email near the start, you would have to shift everything after it. With millions of entries and new ones all day, that is too much work.
+
+There is a second fact about hardware. A database keeps its data on disk, and it reads the disk in fixed-size blocks called **pages**, not one value at a time. Reading a page is far slower than comparing values already in memory. So a good index puts **many values in each page** and needs **few page reads**.
+
+## The tree
+
+A **B-tree** does both. A **tree** here means pages arranged in levels, where each page points to pages below it. The top page is the **root**. The pages at the bottom are the **leaves**.
+
+```mermaid
+flowchart TD
+    R["Root: H, P"]
+    R -->|"before H"| A["Ada, Bo, Fay"]
+    R -->|"from H, before P"| B["Ines, Kofi, Mei"]
+    R -->|"P and after"| C["Priya, Sam, Zoe"]
+```
+
+To find `Kofi`: read the root, see that K falls between H and P, follow that pointer, find `Kofi` in the leaf with its row location. Two pages read.
+
+Real pages hold hundreds of entries, so each level multiplies what the tree can cover. A tree only three or four levels deep can index millions of rows.
+
+It is **balanced**: every leaf is the same number of steps from the root, so no search is unluckily long. When a page fills up, the database **splits** it in two and records the split one level up. Only a few pages change. You never do this yourself.
+
+(Most databases use a variant called a B+ tree, where the leaves are linked to one another. "B-tree" is the everyday name.)
+
+## What order gives you for free
+
+Because values stay sorted, the same index answers more than one kind of question.
+
+| Question                   | How the B-tree answers it                          |
+| -------------------------- | -------------------------------------------------- |
+| `due_date = '2030-03-01'`  | Walk down to that value                            |
+| `due_date BETWEEN a AND b` | Walk down to `a`, then read forward until past `b` |
+| `due_date < a`             | Start at the first leaf and read until `a`         |
+| `ORDER BY due_date`        | Read the leaves in order: already sorted           |
+| `surname LIKE 'Mar%'`      | Names with the same start sit together             |
+
+A question about a stretch of values is a **range query**. `ORDER BY` asks for sorted results. `LIKE 'Mar%'` asks for text that starts with "Mar"; `%` stands for "anything". Some databases need a particular setting before an index helps with `LIKE`.
+
+The B-tree is what you get from a plain `CREATE INDEX` in the major databases.
+
+<Story id="due-report" title="The March report">
+<Scene id="start">
+
+The loans table is huge and has no index on `due_date`. The report must list one week, oldest first.
+
+<Choice to="app">Fetch all loans, then filter and sort in your program.</Choice>
+<Choice to="bt">Create a B-tree index on the due date.</Choice>
+<Choice to="seven">Send seven queries, one for each of the seven days.</Choice>
+
+</Scene>
+<Scene id="app" outcome="mistake">
+
+Your program receives millions of rows over the network to keep a few thousand. You moved the full scan and made it bigger.
+
+<Choice to="bt">Let the database find the week.</Choice>
+
+</Scene>
+<Scene id="seven" outcome="trap">
+
+It returns the right loans, so it looks done. But you wrote seven queries to do what one range does, and with no index on the date each of them reads the whole huge table: seven scans instead of one.
+
+<Choice to="bt">Use one range query with one index.</Choice>
+
+</Scene>
+<Scene id="bt" outcome="good">
+
+The database walks down to 1 March and reads forward to 7 March. It touches roughly the loans in that week, and they come out already in date order.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="btree-basics"
+/>

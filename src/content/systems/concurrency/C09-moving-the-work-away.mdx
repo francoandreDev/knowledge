@@ -1,0 +1,90 @@
+---
+title: "Moving work away, and choosing"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = { track: "systems", unitSlug: "concurrency" };
+
+The theatre adds a "make my souvenir poster" button. It calls one library function that calculates for two seconds. There is no loop of yours to cut into chunks.
+
+## Another worker
+
+Move the whole call off the main thread. In Node, a **worker thread** runs JavaScript on a second thread; a **child process** runs it in a separate process. You send it the input, and it sends back a message with the result.
+
+```js
+import { Worker } from "node:worker_threads";
+
+const worker = new Worker("./poster.js");
+worker.on("message", (poster) => console.log("poster ready"));
+```
+
+`import` brings in a ready-made tool. `new Worker` starts the code in the file `poster.js`, and `on("message", ...)` says what to do when it reports back. In a test with 200 ms of calculation inside a worker, a 0 ms timer in the main thread ran after about 5 ms instead of 200.
+
+Some libraries offer an **async version** that already does its work on another thread, for example several of Node's password-hashing and file functions. Check the documentation before building your own. That built-in helper pool is small (four threads by default), so it can queue too.
+
+## It moves the cost, it does not remove it
+
+A worker uses memory, takes time to start and to pass data, and needs a core. With one core, two threads take turns: the main one stays responsive, but the calculation is no cheaper. Workers need their own limit: keep a small pool, about as many as the spare cores, and a bounded queue of jobs.
+
+## Choosing
+
+| The problem                          | First thing to try                                        | What it costs                           |
+| ------------------------------------ | --------------------------------------------------------- | --------------------------------------- |
+| Waiting on database, file or network | Non-blocking I/O, `Promise.all`                           | More requests in flight at the database |
+| Calculation you can cut into pieces  | Chunking                                                  | Slightly slower job                     |
+| Calculation you cannot cut           | Async library version, worker or child process            | Memory, cores, message passing          |
+| All cores busy                       | Less work, reusing saved answers (caching), more machines | Money and complexity                    |
+| More arrivals than capacity          | Bounded queue, refuse politely                            | Some visitors wait or retry later       |
+
+Concurrency is not free capacity. If 10,000 requests each start a query, the database now has the queue.
+
+<Story id="sale-night" title="Sale night">
+<Scene id="start">
+
+The sale is on. Pages are slow. The server's CPU is at 10 percent, and every request waits on the database, which is at its limit. What do you do?
+
+<Choice to="workers">Add worker threads.</Choice>
+<Choice to="connections">
+  Let the server send the database many more queries at once.
+</Choice>
+<Choice to="relieve">
+  Ask the database for less: reuse the seat plan for a moment, and cap the
+  queries in progress.
+</Choice>
+
+</Scene>
+<Scene id="workers" outcome="mistake">
+
+Workers free the main thread from calculation. Your CPU is idle: there is no calculation to move. You add memory use and nothing else.
+
+<Choice to="relieve">Look where the waiting happens.</Choice>
+
+</Scene>
+<Scene id="connections" outcome="trap">
+
+More queries in flight looks like more work getting done. The database was already at its limit, so they queue inside it, each one slows the others, and it may begin to fail.
+
+<Choice to="relieve">Reduce what you ask of it.</Choice>
+
+</Scene>
+<Scene id="relieve" outcome="good">
+
+Reusing the seat plan for one second turns hundreds of identical queries into one. The capped queue keeps the database at a pace it can hold. Noor watches the line move. The final check of a seat at purchase still asks the database.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="offloading-and-choosing"
+/>
+
+## What you can now do
+
+Faced with "the server falls over", ask in order: Is it waiting or calculating? Are arrivals above capacity? What holds the thread? Where would a fix move the cost? Race conditions, timeouts, queues and horizontal scaling each take one of those threads further.

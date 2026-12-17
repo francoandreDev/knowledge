@@ -1,0 +1,88 @@
+---
+title: "Who goes first?"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "queues",
+};
+
+A gardener cancels an order a minute after placing it. The shop ships it anyway. The "cancel" message was processed **before** the "create" message. How?
+
+## Several workers, no order
+
+To go faster you run two workers on one queue. Each takes the next message. Whoever finishes first finishes first:
+
+```mermaid
+sequenceDiagram
+    participant Q as Queue
+    participant A as Worker A
+    participant B as Worker B
+    Q->>A: order 17 paid
+    Q->>B: order 17 shipped
+    Note over A: slow today
+    B->>B: ship it
+    A->>A: record payment (too late)
+```
+
+Many ordinary queues do not promise processing order. Redelivery breaks order too: a returned message comes back after newer ones.
+
+## Order where it matters
+
+You rarely need everything in order. Order 42 does not care about order 17. So group messages by a **key**, and give each group to one worker at a time. A queue split into such lanes is **partitioned**.
+
+```mermaid
+flowchart LR
+    P[Producer] --> R{Which key?}
+    R -->|order 17| A[Lane A: one worker, in sequence]
+    R -->|order 42| B[Lane B: one worker, in sequence]
+```
+
+| Kind of queue                               | Order kept      | Price                   |
+| ------------------------------------------- | --------------- | ----------------------- |
+| Standard                                    | None promised   | Workers can grow freely |
+| One strict line (FIFO: first in, first out) | Everything      | One at a time           |
+| Partitioned by key                          | Within each key | No order across keys    |
+
+A busy key is called a **hot key**: its lane has one worker, so it becomes the slow spot, however many other workers sit idle.
+
+<Story id="lanes" title="Cancel before create">
+<Scene id="start">
+
+You will partition. What do you use as the key?
+
+<Choice to="all">One key for all messages, to be completely safe.</Choice>
+<Choice to="type">
+  The message type: all "create" in one lane, all "cancel" in another.
+</Choice>
+<Choice to="order">The order number.</Choice>
+
+</Scene>
+<Scene id="all" outcome="trap">
+
+Order is perfect and the tests pass. In spring sales a single worker does everything while the others wait, and the queue grows all afternoon.
+
+<Choice to="order">Order only what needs it.</Choice>
+
+</Scene>
+<Scene id="type" outcome="mistake">
+
+"Create" and "cancel" of the same order now travel in different lanes, which run independently. Exactly the race you meant to remove.
+
+<Choice to="order">Keep one order together.</Choice>
+
+</Scene>
+<Scene id="order" outcome="good">
+
+All messages of one order share a lane, and different orders run side by side. It also helps if the worker checks: a "ship" for a cancelled order is refused whatever the arrival sequence.
+
+</Scene>
+</Story>
+
+<PracticeCheck track={unit.track} unitSlug={unit.unitSlug} topicId="ordering" />

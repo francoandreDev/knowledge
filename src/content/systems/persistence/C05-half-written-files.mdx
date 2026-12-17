@@ -1,0 +1,88 @@
+---
+title: "Half a file is worse than an old one"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "persistence",
+};
+
+The shelter keeps one file, `dogs.txt`, with every dog's current medicine. To change a dose, the program erases the file and writes the whole new list. One evening the power fails in the middle. In the morning the file holds the first four dogs and half of the fifth.
+
+## Torn writes
+
+Saving is not one indivisible step. A crash in the middle can leave only part of the new data. This is a **torn write**. An operation that happens completely or not at all is called **atomic**. Overwriting a file is not atomic.
+
+And `fsync` alone does not help here: it promises durability **after** it returns, not that a crash before it leaves the old version intact.
+
+## The safe replacement
+
+Never destroy the only good copy. Instead:
+
+1. Write the new list into a **new** file, say `dogs.txt.tmp`.
+2. `fsync` that file.
+3. **Rename** it to `dogs.txt`, replacing the old one. On common systems such a rename within one folder is atomic: a reader finds the old file or the new one, never a mix.
+4. `fsync` the **folder** (directory).
+
+```mermaid
+flowchart TD
+    A["Write dogs.txt.tmp"] --> B["fsync the new file"]
+    B --> C["Rename over dogs.txt"]
+    C --> D["fsync the folder"]
+    D --> E["Now say: saved"]
+```
+
+Why step 4? A folder is itself a list of names, "`dogs.txt` is that data". The rename changes this list, and on Linux the change may also wait in memory. Without syncing the folder, a power cut can bring back the old name list. The same applies when you create a new file: its contents can be on disk while its name is not. (Some systems, such as Windows, handle folders differently.)
+
+| Stop during  | What you find afterwards                  |
+| ------------ | ----------------------------------------- |
+| Step 1 or 2  | Old `dogs.txt` intact, a leftover `.tmp`  |
+| Step 3 or 4  | The complete old or the complete new list |
+| After step 4 | The complete new list                     |
+
+<Story id="half-list" title="Rebuild the saving">
+<Scene id="start">
+
+How do you make sure the dog list can never again be half there?
+
+<Choice to="fsyncold">
+  Keep overwriting `dogs.txt`, and add `fsync` at the end.
+</Choice>
+<Choice to="rename">
+  Write a new file, rename it without syncing it first.
+</Choice>
+<Choice to="safe">New file, sync it, rename, sync the folder.</Choice>
+
+</Scene>
+<Scene id="fsyncold" outcome="trap">
+
+It helps for crashes after the save. A crash during the save still finds the old list already erased and the new one incomplete.
+
+<Choice to="safe">Keep the old copy until the new one is complete.</Choice>
+
+</Scene>
+<Scene id="rename" outcome="mistake">
+
+The rename can reach the disk before the new file's contents do. After a power cut the name points to an empty or partial file, and the old good list is no longer under that name.
+
+<Choice to="safe">Sync before renaming.</Choice>
+
+</Scene>
+<Scene id="safe" outcome="good">
+
+You pull the plug during ten saves on the spare machine. Each time the list is complete, old or new. Ten trials cannot prove it, but the order of the steps explains why it holds.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="safe-replace"
+/>

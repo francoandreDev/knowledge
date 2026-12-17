@@ -1,0 +1,95 @@
+---
+title: "Speed, and bigger disasters"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "persistence",
+};
+
+The shelter's program is now used by a whole network of shelters, sending thousands of records to one server. Each `fsync` takes a few thousandths of a second, and requests queue up. Someone proposes removing it.
+
+## Group commit
+
+One `fsync` can make **many** waiting entries durable at once. So collect the entries that arrive close together, write them all, sync **once**, and then answer all of them. This is **group commit**.
+
+```mermaid
+sequenceDiagram
+    participant A as Shelter A
+    participant B as Shelter B
+    participant S as Server
+    A->>S: entry 1
+    B->>S: entry 2
+    Note over S: write both, one fsync
+    S-->>A: recorded
+    S-->>B: recorded
+```
+
+If each sync takes 5 ms (milliseconds, thousandths of a second), one sync per entry allows about 200 a second. Sharing each sync among 20 entries allows far more. These are example numbers.
+
+The price is **waiting**: an entry may sit a moment for its group. Nothing acknowledged is lost, because answers still come after the sync.
+
+Do not confuse it with **answering before the sync** ("asynchronous commit"). That is faster still, and a crash then loses entries people were told were saved. Sometimes that is acceptable, for example for page-view counters. For medicine it is not. The demo for this step shows how batch size changes throughput and waiting time.
+
+## Beyond one disk
+
+`fsync` protects against a power cut, not against a dead disk, fire or theft.
+
+| Protection                                     | Guards against           | Does not guard against                    |
+| ---------------------------------------------- | ------------------------ | ----------------------------------------- |
+| `fsync`                                        | Power cut, machine crash | Disk or building lost                     |
+| **Replication** (live copy on another machine) | One machine lost         | A mistaken deletion, which is copied too  |
+| **Backup** (older copies kept apart)           | Mistakes and disasters   | Losing what changed since the last backup |
+
+With replication the same choice returns: wait for the other machine before answering (safer, slower) or not (faster, the newest entries can be lost). A backup you have never restored is only a hope.
+
+<Story id="scale" title="The queue">
+<Scene id="start">
+
+Requests are queuing. Which change do you make?
+
+<Choice to="nosync">Remove `fsync`; the server has a good power supply.</Choice>
+<Choice to="early">
+  Answer "recorded" first and sync the group every few seconds.
+</Choice>
+<Choice to="group">Group entries, sync once per group, answer after.</Choice>
+
+</Scene>
+<Scene id="nosync" outcome="trap">
+
+The queue vanishes and the graphs look wonderful. A good power supply does not stop the operating system from crashing or a cable from being pulled. The day that happens, records that were confirmed are gone.
+
+<Choice to="group">Keep the sync, share its cost.</Choice>
+
+</Scene>
+<Scene id="early" outcome="mistake">
+
+This is the asynchronous choice. For several seconds "recorded" means "probably". Someone must decide that openly, and for medicine the answer is no.
+
+<Choice to="group">Answer after the sync.</Choice>
+
+</Scene>
+<Scene id="group" outcome="good">
+
+Under load many entries share each sync, so the queue drains, and every "recorded" stays true. You also set up a second machine and a nightly backup, and next week you try restoring it. Nadia asks, "And Bruno?" His history is all there.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="group-commit"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="beyond-one-disk"
+/>

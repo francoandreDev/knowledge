@@ -1,0 +1,84 @@
+---
+title: "The server as messenger"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "security",
+  unitSlug: "owasp-top-10",
+};
+
+A new feature: staff paste the web address of a poster, and the server downloads it. A stranger with a staff password pastes an address that is not a poster at all. What can your server see that they cannot?
+
+## Inside and outside
+
+Every machine on a network has a numeric **IP address**. Some addresses are **private**: reachable only from inside. A **hostname** such as `posters.example` is a readable name, and **DNS** is the lookup that turns it into an IP address.
+
+Your server is inside. If it fetches any address it is given, an outsider can use it to knock on inside doors. This is **server-side request forgery** (SSRF). In the 2025 list it sits inside Broken Access Control: the attacker reaches, through you, what they may not reach themselves.
+
+```mermaid
+sequenceDiagram
+    participant A as Attacker (outside)
+    participant S as Theatre server (inside)
+    participant I as Internal address
+    A->>S: Fetch this "poster": internal address
+    S->>I: Request (allowed, S is inside)
+    I-->>S: Private data
+    S-->>A: Result, or just its effects
+```
+
+| Address                   | What it is                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `127.x.x.x`, `localhost`  | The server itself                                                                     |
+| `10.x.x.x`, `192.168.x.x` | Private networks                                                                      |
+| `172.16` to `172.31`      | Private networks                                                                      |
+| `169.254.169.254`         | On many cloud providers, a service describing the machine, sometimes with access keys |
+
+Even if the answer is never shown, the request is still made, and some requests change things.
+
+## Defending
+
+1. Best: an **allowlist**, a short list of the only hostnames the feature may contact.
+2. Allow only `http` and `https`. Other schemes, such as `file:`, read other things.
+3. Turn the name into an IP address and refuse private ones. Make the connection to that checked address, because a second lookup could give a different answer.
+4. A reply can say "go to this other address instead" (a **redirect**). Check that one too, or do not follow it.
+
+<Story id="poster" title="The poster downloader">
+<Scene id="start">
+
+The theatre gets posters from two partner sites only. Which protection do you build?
+
+<Choice to="text">Refuse addresses that start with 10. or 192.168.</Choice>
+<Choice to="staff">Nothing: only signed-in staff can use it.</Choice>
+<Choice to="allow">
+  Accept only the two partner hostnames, over https, and check redirects.
+</Choice>
+
+</Scene>
+<Scene id="text" outcome="trap">
+
+Typing `http://10.0.0.5` is refused, so your test passes. But anyone can register a normal-looking name that points to `10.0.0.5`. You judged the spelling, not the destination.
+
+<Choice to="allow">Name the destinations you do trust.</Choice>
+
+</Scene>
+<Scene id="staff" outcome="mistake">
+
+Staff passwords get reused and stolen, as you saw in chapter 5. One account would open your whole inside network.
+
+<Choice to="allow">Limit what the feature can reach.</Choice>
+
+</Scene>
+<Scene id="allow" outcome="good">
+
+The stranger's address is refused and logged, and you get an alert. The theatre's manager asks if the site is now secure. You say: "We closed the gaps we checked. Here is the list of ten, what we did for each, and when we will look again."
+
+</Scene>
+</Story>
+
+<PracticeCheck track={unit.track} unitSlug={unit.unitSlug} topicId="ssrf" />

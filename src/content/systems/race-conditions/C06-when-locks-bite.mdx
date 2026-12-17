@@ -1,0 +1,92 @@
+---
+title: "When locks bite back"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "race-conditions",
+};
+
+The fix is live. A week later the site freezes: two bookings sit there "loading" and never finish. A lock solved one problem and can create others.
+
+## Deadlock
+
+Lena's request moves two tickets: it locks Friday, then asks for Saturday. Omar's request moves tickets the other way: it holds Saturday and asks for Friday.
+
+```mermaid
+flowchart LR
+    L["Lena holds Friday"] -->|wants| S["Saturday"]
+    O["Omar holds Saturday"] -->|wants| F["Friday"]
+```
+
+Each waits for the other, for ever. That is a **deadlock**. It is not a race condition producing wrong data: it is progress stopping.
+
+The usual cure: everyone takes locks in the **same order**, for example the earlier show first. Then nobody can hold the second while waiting for the first. Many databases also detect a deadlock and cancel one transaction, which the program should then retry.
+
+## Slow work inside the lock
+
+Paying by card takes seconds. If the lock is held during the payment, every other buyer of that show waits for your bank.
+
+Better: split the work. In a short locked (or atomic) step, mark the seat **held** for this buyer, with an expiry time. Release the lock. Take the payment. Then confirm the seat. If payment fails or the time runs out, the seat becomes free again. The final step must also check that the hold is still yours.
+
+```mermaid
+flowchart LR
+    F["free"] -->|one atomic step| H["held for 5 minutes"]
+    H -->|paid in time| S["sold"]
+    H -->|failed or expired| F
+```
+
+## Where does your lock live?
+
+A lock kept inside one server program is known only to that program. When the theatre runs **two** copies of the server to handle more visitors, each has its own lock, and Lena and Omar can each hold one. Then the protection must live somewhere both share, usually the database.
+
+## Repairing afterwards is not fixing
+
+A nightly script that finds double sales is useful as an alarm. It does not fix anything: the customers were already told yes.
+
+<Story id="sale-night" title="Sale night">
+<Scene id="start">
+
+Payments are slow tonight and buyers are queueing. What do you change?
+
+<Choice to="remove">Remove the lock so people stop waiting.</Choice>
+<Choice to="hold">
+  Hold the seat in a quick step, then pay outside the lock.
+</Choice>
+<Choice to="second">
+  Start a second server, keeping the lock inside each server.
+</Choice>
+
+</Scene>
+<Scene id="remove" outcome="mistake">
+
+The queue vanishes and seats are sold twice again. You traded a slow correct answer for a fast wrong one.
+
+<Choice to="hold">Make the protected part short instead.</Choice>
+
+</Scene>
+<Scene id="second" outcome="trap">
+
+Pages respond faster, so it seems to work. But the two servers' locks know nothing of each other. The double sales return, only at busy moments.
+
+<Choice to="hold">Protect the shared data where both can see it.</Choice>
+
+</Scene>
+<Scene id="hold" outcome="good">
+
+The protected step now takes milliseconds. The slow payment happens with the seat safely held, and an abandoned hold frees itself.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="lock-pitfalls"
+/>

@@ -1,0 +1,90 @@
+---
+title: "What quorums do not cover"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "cap-theorem",
+};
+
+You set W = 2, R = 2, N = 3 and relax. On the last night, a balance still comes back wrong. The overlap rule held. Something else did not.
+
+## Clocks disagree
+
+LWW compares times from different computers. Their clocks are never exactly equal: this is **clock skew**. Say the Lake clock is 5 seconds fast. A Lake write made **before** a Main Field write can carry a **later** time, and win.
+
+| Real order               | Stamp                 | LWW keeps |
+| ------------------------ | --------------------- | --------- |
+| 1st: Lake sets meals = 3 | 14:00:05 (fast clock) | This one  |
+| 2nd: Main sets meals = 2 | 14:00:02              | Discarded |
+
+Answers: order events by counters instead of clocks (**logical clocks**, such as version vectors), or use clocks that report their own possible error. Google Spanner's TrueTime does the second, and waits out the uncertainty before confirming.
+
+## Stand-ins
+
+Some stores (Amazon's Dynamo design, Riak) would rather not refuse. If a replica that should hold the data is unreachable, another node accepts the write for it and passes it on later. Passing it on is **hinted handoff**. Accepting replies from stand-ins is a **sloppy quorum**.
+
+Writes keep working, but a read of the usual replicas may not touch the stand-ins, so W + R > N no longer promises overlap. A **strict** quorum counts only the proper replicas.
+
+## Lagging copies
+
+A replica that missed a write stays wrong until something fixes it. With **read repair**, a read that notices an old answer writes the newer value back to that replica. Data that is rarely read needs a background job that compares replicas and fixes differences.
+
+```mermaid
+flowchart TD
+    W["Write confirmed by W"] --> Q{"W + R > N?"}
+    Q -->|"No"| S["Stale read possible"]
+    Q -->|"Yes"| K{"Strict quorum?"}
+    K -->|"No, sloppy"| S2["Overlap not promised"]
+    K -->|"Yes"| T{"Concurrent writes?"}
+    T -->|"Decided by skewed clocks"| S3["Wrong winner possible"]
+    T -->|"Detected or merged"| OK["Safe from these problems"]
+```
+
+<Story id="last-night" title="The wrong balance">
+<Scene id="start">
+
+A balance is wrong although W + R > N. Where do you look first?
+
+<Choice to="bigger">Raise W and R to 3 and consider it closed.</Choice>
+<Choice to="blame">
+  Decide quorums do not work and switch every read to one replica.
+</Choice>
+<Choice to="evidence">
+  Check the stamps of the competing writes, the clocks, and whether stand-ins
+  took the write.
+</Choice>
+
+</Scene>
+<Scene id="bigger" outcome="trap">
+
+The error does not show up for a while, so it looks cured. A fast clock still beats a later write, however many replicas you ask. Meanwhile one restart now stops the tills.
+
+<Choice to="evidence">Find the actual cause.</Choice>
+
+</Scene>
+<Scene id="blame" outcome="mistake">
+
+The overlap rule did what it says: it tells which replicas to ask. Reading one replica throws that away and adds stale reads to the original fault.
+
+<Choice to="evidence">Look at what happened.</Choice>
+
+</Scene>
+<Scene id="evidence" outcome="good">
+
+The Lake computer's clock is 6 seconds fast. You synchronise the clocks, and for balances you stop using LWW: each payment is stored as its own entry, and a payment is accepted only through a majority. Quorums say **whom to ask**; they never said **which value is right**.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="quorum-limits"
+/>

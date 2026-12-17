@@ -1,0 +1,106 @@
+---
+title: "Your stale view, and the careful force"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "git-teamwork",
+  unitSlug: "shared-history",
+};
+
+"But my laptop said I was up to date!" you tell Ravi. It did. How can it be up to date and wrong?
+
+## Three places, not two
+
+Your laptop keeps a bookmark for each remote branch, named like `origin/programme` (`origin` is the usual nickname of the remote).
+
+| Place                             | What it holds                                          |
+| --------------------------------- | ------------------------------------------------------ |
+| `programme` on your laptop        | Your own commits                                       |
+| `origin/programme` on your laptop | Where the server's branch was **when you last looked** |
+| `programme` on the server         | The truth, which others move                           |
+
+The bookmark updates when you fetch, pull or push, not when Ravi pushes. `git status` compares your branch with the bookmark, without contacting the server. A **stale** bookmark is an out-of-date one.
+
+## Force, but only if nothing moved
+
+Sometimes you do need to replace your own pushed commits, for instance on a branch of your own that you rebased. For that there is a careful version:
+
+```sh
+git push --force-with-lease
+```
+
+The server moves the label only if it still points **exactly where your bookmark says**. If someone pushed since you last looked, you get `rejected` with `stale info`.
+
+```mermaid
+sequenceDiagram
+    participant Y as You (bookmark at C)
+    participant S as Server
+    Note over S: Ravi pushes D
+    Y->>S: push --force-with-lease, expecting C
+    S-->>Y: rejected, I am at D
+    Y->>S: fetch
+    S-->>Y: here is D
+    Note over Y: read D, add its change to your branch, push again
+```
+
+| Command                       | Question asked first                       | Can replace commits?      |
+| ----------------------------- | ------------------------------------------ | ------------------------- |
+| `git push`                    | Is the server's tip an ancestor of mine?   | No                        |
+| `git push --force-with-lease` | Is the server's tip still what I last saw? | Yes, if nothing has moved |
+| `git push --force`            | None                                       | Yes, blindly              |
+
+Neither a fetch nor a rebase earlier in the day protects a plain `--force`: Ravi may push one second after your fetch.
+
+<Story id="lease" title="The refused lease">
+<Scene id="start">
+
+On a branch of your own that you sometimes let Ravi add to, you rebased. You run `git push --force-with-lease`, and it answers `stale info`. What next?
+
+<Choice to="plain">
+  Run it again with plain `--force`, since the careful one is being fussy.
+</Choice>
+<Choice to="fetch">
+  Fetch, read what arrived, add it to your branch, push again.
+</Choice>
+<Choice to="refetch">Fetch and immediately repeat the same push.</Choice>
+
+</Scene>
+<Scene id="plain" outcome="mistake">
+
+The refusal was telling you that the server holds something you have never seen. You have just deleted it without finding out what it was.
+
+<Choice to="fetch">Read the refusal as news.</Choice>
+
+</Scene>
+<Scene id="refetch" outcome="trap">
+
+The fetch updates your bookmark, so the lease is now satisfied. Your rebased branch still does not contain Ravi's commit, and this push drops it. The lease checks what you have **fetched**, not what you have **included**.
+
+<Choice to="fetch">Include it, then push.</Choice>
+
+</Scene>
+<Scene id="fetch" outcome="good">
+
+```sh
+git fetch
+git log --oneline programme..origin/programme
+git cherry-pick 9be02f4
+git push --force-with-lease
+```
+
+The second line lists commits that are on the server and not in your branch (`A..B` means "in B but not in A"). After a rebase your own old commits show up there too, so read the list and find what is Ravi's, here `9be02f4`. **Cherry-pick** copies that commit's change on top of your branch. Now your rewrite contains their work, and the lease push replaces the old line without losing it.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="force-with-lease"
+/>

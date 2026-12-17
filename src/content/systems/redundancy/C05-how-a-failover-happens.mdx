@@ -1,0 +1,100 @@
+---
+title: "How a failover actually happens"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "redundancy",
+};
+
+You hold a practice: switch off the main region and time it. The design said "automatic". It takes eleven minutes.
+
+## Three steps
+
+Something must watch the main server. A **health check** is a small request sent again and again, asking "are you all right?"
+
+1. **Detect**: notice that the answers have stopped.
+2. **Decide**: conclude that the standby should take over, and make it ready to accept changes (this is called **promoting** it).
+3. **Redirect**: send passengers to the new place.
+
+```mermaid
+sequenceDiagram
+    participant W as Watcher
+    participant A as Region North
+    participant B as Region South
+    participant U as Passengers
+    W->>A: are you all right?
+    A--xW: no answer
+    W->>A: are you all right?
+    A--xW: no answer
+    W->>B: take over
+    U->>B: requests now come here
+```
+
+The total time is the sum of all three. That sum is the RTO you really have.
+
+## Why not react at once?
+
+One missed answer may be a moment of bad network. So the watcher waits for several failures in a row. That number is the **threshold**, and a good answer resets the count.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Serving
+    Serving --> Doubtful: failed check
+    Doubtful --> Serving: good check, count back to zero
+    Doubtful --> Failover: failures reach the threshold
+```
+
+## Redirecting takes time too
+
+Phones find your server by its name, using DNS. They remember the answer for a while, set by a number called **TTL** (time to live). With a TTL of 300 seconds, some keep going to the old place for up to five minutes. A **load balancer**, a machine that receives requests and hands them to healthy servers, can switch faster because passengers keep using the same address. It must not be a single point of failure itself. Some large networks also offer an **anycast** address: one number announced from several places at once, so the network itself steers traffic to a place that is still answering.
+
+| Step      | Example setting                     | Time            |
+| --------- | ----------------------------------- | --------------- |
+| Detect    | 3 failures, checks 30 seconds apart | about 90 s      |
+| Decide    | promote the standby database        | about 60 s      |
+| Redirect  | DNS TTL of 300 seconds              | up to 300 s     |
+| **Total** |                                     | **up to 450 s** |
+
+<Story id="speed-up" title="Make it faster">
+<Scene id="start">
+
+Using the table above, the owner wants recovery under 3 minutes. What do you change first?
+
+<Choice to="one">Fail over after a single failed check.</Choice>
+<Choice to="ttl">Shorten the DNS TTL, the biggest term.</Choice>
+<Choice to="watcher">Buy a faster computer for the watcher.</Choice>
+
+</Scene>
+<Scene id="one" outcome="trap">
+
+In the practice it is quicker. In real life, a two-second network hiccup now moves the whole company to the other region, at midday, for nothing. Each false failover is an outage you caused.
+
+<Choice to="ttl">Look for the biggest term instead.</Choice>
+
+</Scene>
+<Scene id="watcher" outcome="mistake">
+
+The watcher spends its time waiting for answers and for the next check, not calculating. A faster machine waits just as long.
+
+<Choice to="start">Read the table again.</Choice>
+
+</Scene>
+<Scene id="ttl" outcome="good">
+
+With a TTL of 60 seconds the total is about 210 seconds. Still over 3 minutes, so you then shorten the check interval to 10 seconds, giving about 30 seconds to detect and 150 in total. You practise again to measure it.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="detect-decide-redirect"
+/>

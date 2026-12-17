@@ -1,0 +1,107 @@
+---
+title: "Why am I logged out?"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "horizontal-scaling",
+};
+
+A tester writes: "I log in, I see my grades, I click **Choose resits**, and it asks me to log in again. Sometimes." With one server this never happened, and nobody touched the login code.
+
+## How a site knows it is still you
+
+Each request arrives on its own. By default the server does not connect it to the one before. So at login:
+
+1. The server checks the password.
+2. It writes a note: "the holder of key `k81x` is student Priya". This note is a **session**.
+3. It sends the key to the browser, which stores it in a **cookie** (a small piece of text the browser sends back with every later request to that site).
+
+The easiest place to keep the note is in the server program's own memory.
+
+```mermaid
+sequenceDiagram
+    participant U as Priya
+    participant LB as Balancer
+    participant A as Server A
+    participant B as Server B
+    U->>LB: log in
+    LB->>A: pass on
+    A-->>U: here is key k81x (note kept in A's memory)
+    U->>LB: choose resits, key k81x
+    LB->>B: pass on
+    B-->>U: I do not know k81x, please log in
+```
+
+A wrote the note. B never saw it. The key is correct; it is just shown to the wrong machine. With two servers, about half of Priya's later clicks land on the server that knows nothing.
+
+## Stateful and stateless
+
+**State** is anything a program remembers from one request to the next.
+
+- A server is **stateful** when it keeps, only in its own memory or disk, something needed for a later request.
+- A server is **stateless** when any server could handle the next request, because nothing needed is kept only inside one of them.
+
+Stateless does not mean "there is no state". Sessions still exist. It means they live somewhere every server can reach.
+
+Your program was always stateful. With one server it worked by luck: "the next request comes back to me" was always true. Scaling out made it false.
+
+## Which state hurts?
+
+Ask: **if the next request went to another server, would the answer be wrong?**
+
+| Kept inside one server                                      | Harmful?                                         |
+| ----------------------------------------------------------- | ------------------------------------------------ |
+| A login session                                             | Yes: others treat the student as a stranger      |
+| A list of resit choices not yet saved                       | Yes: the choices vanish                          |
+| A file uploaded in pieces, pieces saved on its own disk     | Yes: the server asked to join them has only some |
+| A copy of the public exam timetable, read from the database | No: another server just reads the database again |
+
+A **database** is a separate program whose job is keeping data safely, so that every server can ask it. The last row is a **cache**: a spare copy kept for speed, whose original is elsewhere. Losing it costs time, not correctness. (If the original changes, the copy can be out of date. Chapter 7 returns to that.)
+
+<Story id="logout-hunt" title="Hunting the logouts">
+<Scene id="start">
+
+Testers are being logged out at random. What do you do?
+
+<Choice to="time">
+  Make sessions last much longer, so they stop expiring.
+</Choice>
+<Choice to="algorithm">Change how the balancer picks a server.</Choice>
+<Choice to="trace">
+  Record which server handled the login and which handled the failed click.
+</Choice>
+
+</Scene>
+<Scene id="time" outcome="mistake">
+
+Nothing expired. B never had the note, so a note that lasts a week on A is still unknown to B. The logouts continue.
+
+<Choice to="trace">Find out what really happens.</Choice>
+
+</Scene>
+<Scene id="algorithm" outcome="trap">
+
+You try another choosing rule. With your single test browser and a quiet site, it happens to keep going to A, and all seems well. Under real traffic the clicks spread out again. No choosing rule that shares requests freely can promise that the next one returns to A.
+
+<Choice to="trace">Look at the actual requests.</Choice>
+
+</Scene>
+<Scene id="trace" outcome="good">
+
+Every failure has the same shape: login on one server, failed click on another. The bug is not in the balancer. It is the assumption inside your program that the same server answers next time. Now you can repair it.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="statelessness"
+/>

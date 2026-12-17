@@ -1,0 +1,94 @@
+---
+title: "Noticing a dead server"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "horizontal-scaling",
+};
+
+At 8:10 server B freezes. The balancer does not know. One request in three goes into silence, and students press reload.
+
+## Health checks
+
+A **health check** is a small question the balancer asks each server every few seconds, often a request for a path such as `/health`. A healthy server answers quickly with status `200` (the web's number for "fine").
+
+| What the check gets            | What the balancer does     |
+| ------------------------------ | -------------------------- |
+| `200`, in time                 | Keeps sending requests     |
+| An error, or no answer in time | Stops sending new requests |
+| Good answers again             | Puts the server back       |
+
+With one server, a failed check changes nothing: there is nowhere else to send anyone. Health checks turn extra machines into survival.
+
+## Do not react to one blip
+
+One lost check may mean nothing. A server flipping in and out every few seconds is called **flapping**. Require several results in a row, for example: remove after 3 failures, restore after 2 successes. The cost is that a real failure takes a few checks to be noticed.
+
+## How deep should the check look?
+
+- A **shallow** check asks "is the program answering?" A server that cannot reach the database still says yes, and keeps receiving requests it can only fail.
+- A **deep** check also tries what the server depends on. It catches that. But if the database itself is slow for a moment, **every** server fails at once, and the balancer may remove them all.
+
+A sensible middle: check things that are broken for **this server only**, give the check enough time, and watch shared dependencies with alarms that tell a person. Many balancers also **fail open**: if every server looks unhealthy, they send requests to all of them rather than to none.
+
+```mermaid
+flowchart TD
+    Q["Check fails"] --> W{"Failed several times in a row?"}
+    W -->|"No"| K["Keep in rotation"]
+    W -->|"Yes"| R["Stop sending new requests"]
+    R --> G{"Passes several times in a row?"}
+    G -->|"Yes"| K
+```
+
+## Removing a server on purpose
+
+To update a server, do not just switch it off: requests in progress would be cut. First tell the balancer to send it nothing new, wait for the current ones to finish, then stop it. This is called **draining**.
+
+<Story id="all-red" title="Everything turns red">
+<Scene id="start">
+
+Your health check reads from the database. At 8:03 the database is slow for twenty seconds, and the dashboard shows all three servers as unhealthy. Some pages, such as the exam timetable, which each server keeps a copy of, can be shown without the database. What change do you make?
+
+<Choice to="restart">
+  Make the balancer restart any server that fails one check.
+</Choice>
+<Choice to="never">Remove health checks, since they caused the outage.</Choice>
+<Choice to="scope">
+  Check the server itself, require several failures, and alarm a person about
+  the database.
+</Choice>
+
+</Scene>
+<Scene id="restart" outcome="trap">
+
+It looks like self-healing. But the servers were fine. Now all three restart together while the database is slow, so a twenty-second slowdown becomes a real outage.
+
+<Choice to="scope">Do not punish servers for a shared problem.</Choice>
+
+</Scene>
+<Scene id="never" outcome="mistake">
+
+The next time B freezes, one request in three disappears into it and nobody is told to stop. You removed the eyes to cure a false alarm.
+
+<Choice to="scope">Keep checks, and make them smarter.</Choice>
+
+</Scene>
+<Scene id="scope" outcome="good">
+
+A slow database no longer empties the balancer: the timetable stays up, grade pages show "try again shortly", and you get an alarm that names the real culprit.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="health-checks"
+/>

@@ -1,0 +1,91 @@
+---
+title: "Fifty workers, all waiting"
+level: 1
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "timeouts",
+};
+
+Search only reads your own book list. It never asks the city anything. Yet at 10:30 search is dead too. How can a problem in one place stop something that does not touch it?
+
+## A server can only do so many things at once
+
+Picture the library desk with 50 librarians. Each request takes one librarian, from the moment it arrives until the answer is handed back. Your server is the same: it has a fixed number of **workers** (or threads, or connections; the names differ, the idea does not). A shared set of them is called a **pool**.
+
+Normally a reservation takes a fraction of a second, so a worker is free again almost at once. Now the membership service goes silent:
+
+```mermaid
+sequenceDiagram
+    participant R as Readers
+    participant W as Website (50 workers)
+    participant M as Membership (silent)
+    R->>W: 50 reservations
+    W->>M: 50 questions about cards
+    Note over W,M: all 50 workers are waiting
+    R->>W: a search (needs no card)
+    W--xR: no free worker
+```
+
+Every worker is holding a question that gets no answer. The search request arrives and there is nobody to take it. This is **pool exhaustion**. One slow dependency has spread to work that never needed it. When a failure spreads like this it is called a **cascading failure**.
+
+## The arithmetic
+
+How many workers are busy at once? Multiply how often requests arrive by how long each one holds a worker (a rule known as **Little's Law**):
+
+| Requests per second | Seconds each holds a worker | Workers busy on average   |
+| ------------------- | --------------------------- | ------------------------- |
+| 20                  | 0.1                         | 2                         |
+| 20                  | 1                           | 20                        |
+| 20                  | 5                           | 100, but you only have 50 |
+
+The traffic did not change in any row. Only the waiting time did. At the end of the next chapter there is a demo where you can move both numbers.
+
+## Keeping the damage in one room
+
+One defence follows directly: give calls to each dependency their **own limited share** of workers. If reservations may use at most 20 of the 50, a silent membership service can fill those 20, and search still has 30. Ships are divided into sealed compartments for the same reason, so this is called a **bulkhead**.
+
+<Story id="more-workers" title="Ten thirty on Saturday">
+<Scene id="start">
+
+All 50 workers are stuck. The head librarian asks you to fix it now. What do you try?
+
+<Choice to="more">Raise the limit from 50 workers to 500.</Choice>
+<Choice to="restart">Restart the website so the workers are free.</Choice>
+<Choice to="share">
+  Limit how many workers the reservation step may hold.
+</Choice>
+
+</Scene>
+<Scene id="more" outcome="trap">
+
+The site comes back and everyone relaxes. But 20 reservations a second, each waiting forever, will fill 500 workers too, in 25 seconds. Each waiting worker also uses memory, so the server may fail in a worse way. You bought a delay.
+
+<Choice to="share">Stop one kind of request from taking everything.</Choice>
+
+</Scene>
+<Scene id="restart" outcome="mistake">
+
+All workers are free for a moment, and every reader in the middle of something is cut off. The membership service is still silent, so within seconds the workers fill again.
+
+<Choice to="share">Protect the rest of the site instead.</Choice>
+
+</Scene>
+<Scene id="share" outcome="good">
+
+Reservations still struggle, but search, opening hours and everything else work. You have contained the problem. The reservations themselves are still waiting with no end, which is the next thing to fix.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="pool-exhaustion"
+/>

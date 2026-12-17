@@ -1,0 +1,92 @@
+---
+title: "Staying logged in"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "security",
+  unitSlug: "authentication-fundamentals",
+};
+
+Sam logs in, opens the calendar, then clicks "Reserve". The server receives that click as a new message. The web has no memory between messages: how does it know this is still Sam?
+
+## A wristband
+
+Asking for the password on every click would be tiring, slow (that hash is slow on purpose) and risky, because the password would be travelling and waiting around all the time. So it is checked **once**. After that the server hands out a temporary pass, like a wristband at a festival.
+
+| Kind        | What the pass is                                       | How the server checks it               |
+| ----------- | ------------------------------------------------------ | -------------------------------------- |
+| **Session** | A long random ID that means nothing by itself          | Looks it up in its own list            |
+| **Token**   | A message saying who you are, **signed** by the server | Verifies the signature and expiry date |
+
+A **signature** here is a code that only the server can produce, so nobody can edit the message unnoticed. Note the trade-off: a session is easy to cancel (delete it from the list). A signed token is valid until it expires unless the server also keeps a list of cancelled ones.
+
+In a browser the pass is usually kept in a **cookie**: a small piece of data the browser sends back to the same site automatically.
+
+```mermaid
+sequenceDiagram
+    participant B as Sam's browser
+    participant S as Server
+    B->>S: email + password (once)
+    S->>S: check against the hash
+    S-->>B: session ID in a cookie
+    B->>S: "Reserve the drill" + cookie
+    S->>S: whose session is this?
+    S-->>B: "Reserved, Sam"
+```
+
+## Whoever holds it is you
+
+The server does not ask how the holder got the pass. A copied, still-valid session ID works for a thief exactly as for Sam, and no password is needed. So it is protected on its own:
+
+- Send it only over **HTTPS**, the protected form of the web. The cookie setting `Secure` enforces that.
+- The cookie setting `HttpOnly` stops scripts running inside the page from reading it.
+- The setting `SameSite` limits when other websites can make the browser send it.
+- Make it **expire**, give a new one at login, and let **log out** destroy it on the server.
+- To **revoke** means to cancel a pass before it expires. Do it when the password changes or a device is lost.
+
+<Story id="laptop" title="The shared computer">
+<Scene id="start">
+
+Sam used the computer in the library room, closed the tab and went home. Later Sam calls: "Someone might have used my account. I'll change my password." The old session is still open on that computer. What should the site do?
+
+<Choice to="password">
+  Nothing extra: the new password locks the other person out.
+</Choice>
+<Choice to="clear">Ask Sam's browser at home to delete its cookie.</Choice>
+<Choice to="revoke">
+  Cancel all of Sam's sessions on the server when the password changes.
+</Choice>
+
+</Scene>
+<Scene id="password" outcome="trap">
+
+This is what most people expect, and it can be false. The password was only used to _create_ the session. Unless the site cancels sessions, the one on the library computer keeps working until it expires.
+
+<Choice to="revoke">End the sessions.</Choice>
+
+</Scene>
+<Scene id="clear" outcome="mistake">
+
+Sam's home cookie is a different copy. Removing it logs out Sam's own laptop and leaves the library computer untouched.
+
+<Choice to="revoke">Cancel them where they are checked: on the server.</Choice>
+
+</Scene>
+<Scene id="revoke" outcome="good">
+
+The next click from the library computer is refused. The site also offers "log out everywhere", and gives sessions a limited life so that forgotten ones die by themselves.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="login-chain"
+/>

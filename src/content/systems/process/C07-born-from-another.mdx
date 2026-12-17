@@ -1,0 +1,141 @@
+---
+title: "How one process starts another"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = { track: "systems", unitSlug: "process" };
+
+You want to automate the night: a small script that starts the player, writes its messages into a log file, and stays alive to check on it. To understand how that works on Linux and macOS, you will read a little code. First, how to read it.
+
+## Reading a little Python
+
+A **program** is text that the computer follows from top to bottom. This one is in **Python**.
+
+```python
+counter = 0
+if counter == 0:
+    print("nothing yet")
+else:
+    print("some requests")
+```
+
+- `counter = 0` puts the value 0 under the name `counter`. One `=` means "store".
+- `==` asks "are these equal?".
+- `if ...:` runs the indented lines under it only when the answer is yes; `else:` covers the no case.
+- `print(...)` writes to the screen.
+- `import os` (next example) brings in ready-made tools for talking to the OS. `os.something(...)` uses one of them.
+
+## fork: copy me
+
+On Linux and macOS a process is normally started by another process, in two steps. The first is `fork`: the OS makes a second process that is a copy of the caller. The original is the **parent**, the copy is the **child**. Both continue from the same line, and the only difference is what `os.fork()` hands back: the child gets `0`, the parent gets the child's PID.
+
+```python
+import os
+
+counter = 0
+child_id = os.fork()
+
+if child_id == 0:
+    counter = 999
+    print("child sees", counter)
+else:
+    os.waitpid(child_id, 0)   # wait until the child ends
+    print("parent sees", counter)
+```
+
+```
+child sees 999
+parent sees 0
+```
+
+The child changed its own copy. The parent's `counter` is untouched: two processes, two memories.
+
+Copying all the memory would be slow, so the kernel does not. At first both page tables point to the same real pages, marked read-only. When either side writes to a page, the kernel copies just that page and then lets the write happen. This is **copy-on-write**. It is invisible to the program: it saves time and memory, and never makes a value shared.
+
+## exec: become someone else
+
+The second step is `exec`: the process throws away its memory contents, loads a different program and starts it from the top. Same process, same PID, new program.
+
+```python
+import os
+
+child_id = os.fork()
+
+if child_id == 0:
+    os.execvp("echo", ["echo", "I am now a different program"])
+    print("you never see this")
+else:
+    os.waitpid(child_id, 0)
+    print("the parent is still here")
+```
+
+`echo` is a tiny program that prints its words. The list in square brackets is what it receives, starting with its own name. When `execvp` succeeds it never returns, so the line after it is not reached.
+
+```mermaid
+sequenceDiagram
+    participant P as Your script (parent)
+    participant C as Child
+    P->>C: fork: a copy of me
+    C->>C: send my output to the log file
+    C->>C: exec: become the player
+    P->>P: stay alive and wait
+```
+
+Why two steps? Between them the child can change its own settings, such as where its output goes, without touching the parent's:
+
+```python
+log = open("night.log", "w")
+os.dup2(log.fileno(), 1)   # in the child only
+```
+
+`open("night.log", "w")` opens that file for writing, and `log.fileno()` is the number the OS uses for the open file. Number `1` is the standard output, where `print` and most programs write. `os.dup2` makes that number point to the log file. Placed after `fork` and before `exec`, it affects the child alone.
+
+Windows has no `fork`; it creates the new process and loads the program in one call, with the settings passed in. The shared idea holds everywhere: a new isolated process, set up, then running a program. (The examples above need Linux, macOS, or WSL, which is Linux inside Windows.)
+
+<Story id="redirect" title="The silent screen">
+<Scene id="start">
+
+Your script must send the player's messages to `night.log`, while the script itself keeps reporting on screen. Where do you put the redirect?
+
+<Choice to="before">Before `os.fork()`.</Choice>
+<Choice to="after">After `os.execvp(...)`, inside the child.</Choice>
+<Choice to="between">In the child, after the fork and before the exec.</Choice>
+
+</Scene>
+<Scene id="before" outcome="trap">
+
+The log fills correctly, so the test seems to pass. But the parent redirected itself, and the child inherited it. All the script's own warnings now go silently into the file, and the screen stays blank when something fails.
+
+<Choice to="between">Redirect only the child.</Choice>
+
+</Scene>
+<Scene id="after" outcome="mistake">
+
+A successful `execvp` never returns. The redirect line is never executed, and the player's messages keep appearing on screen. The memory that held your next line has been replaced by another program.
+
+<Choice to="between">Do it while the child is still yours.</Choice>
+
+</Scene>
+<Scene id="between" outcome="good">
+
+The child is already a separate process but still runs your code. It changes its own output, then becomes the player, which keeps that setting. The parent's screen is untouched.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="fork-exec"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="copy-on-write"
+/>

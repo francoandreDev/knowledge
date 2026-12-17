@@ -1,0 +1,123 @@
+---
+title: "Keeping the count honest"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "horizontal-scaling",
+};
+
+You switch to least connections for the certificate rush. Two days later server C receives almost nothing, although it sits idle. The balancer believes C has 40 requests in progress. It has none.
+
+## The count is only a belief
+
+The balancer does not look inside servers. It adds 1 when it sends a request and subtracts 1 when that request ends. If an ending is missed, the number stays high forever.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> InProgress: sent to server (count +1)
+    InProgress --> Finished: success (count -1)
+    InProgress --> Finished: failure (count -1)
+    Finished --> [*]
+```
+
+| Bookkeeping slip  | The server looks  | Effect          |
+| ----------------- | ----------------- | --------------- |
+| Start not counted | Idler than it is  | Gets too much   |
+| End not counted   | Busier than it is | Gets too little |
+
+Neither slip stops the program or prints anything.
+
+## try and finally
+
+A **handler** is the code that does one request's work. When code meets a problem it can **throw** an error: it stops where it is and jumps out. A plain "subtract 1" written after the work is then skipped.
+
+```js
+function serve(server, handle) {
+  server.active++;
+  try {
+    return handle(server);
+  } finally {
+    server.active--;
+  }
+}
+```
+
+`server.active++` adds 1 to the count and `server.active--` takes 1 away. `handle` is itself a function, passed in as an input. The `finally` block runs whether the `try` block returns normally or throws. (This version suits work that finishes before `handle` returns. Work that finishes later needs the program to wait for it inside `try`.)
+
+A guard such as `Math.max(0, active - 1)` gives the larger of 0 and `active - 1`, so a double "finished" report cannot push a count below zero. It hides the symptom; still find the cause.
+
+## Choosing the least busy
+
+```js
+function pickLeastConnections(servers) {
+  let best = null;
+  for (let i = 0; i < servers.length; i++) {
+    const s = servers[i];
+    if (s.healthy && (best === null || s.active < best.active)) {
+      best = s;
+    }
+  }
+  return best === null ? null : best.id;
+}
+```
+
+`&&` means "and", `||` means "or". `best === null ? null : best.id` reads: if there is no best, give `null`, otherwise its id. Using `<` (smaller than) and not `<=` (smaller than or equal) means the earliest server wins a tie. Unhealthy servers are never considered, however idle they look: a dead server often has a very attractive count of 0.
+
+## Two balancers, two beliefs
+
+With two balancers, each counts only what **it** sent. A may be swamped by the other balancer's requests while this one sees 0. It is the lesson of the logouts again: facts kept inside one machine are unknown to the others. Balancers can accept the rough view, share counts at a cost, or ask servers to report their own load.
+
+<Story id="phantom" title="The idle server">
+<Scene id="start">
+
+C shows 40 requests in progress and is doing nothing. Certificates sometimes fail with an error. What do you do?
+
+<Choice to="reset">Set C's count to 0 every night.</Choice>
+<Choice to="robin">
+  Declare least connections broken and never count anything.
+</Choice>
+<Choice to="finally">
+  Find where an ending is skipped, and move the subtraction into `finally`.
+</Choice>
+
+</Scene>
+<Scene id="reset" outcome="trap">
+
+Each morning looks healthy, so it seems to work. By noon the failures have pushed C's count up again. And at midnight you wiped counts for requests that were really still running.
+
+<Choice to="finally">Fix the leak itself.</Choice>
+
+</Scene>
+<Scene id="robin" outcome="mistake">
+
+Round robin needs no counts, but your requests differ hugely in length, which is why you left it. The slow certificates pile up unevenly again.
+
+<Choice to="finally">Keep the method and repair the counting.</Choice>
+
+</Scene>
+<Scene id="finally" outcome="good">
+
+The failing certificate code threw before the subtraction. With `finally`, every start has its end, also on the bad path. On results day the three servers carry similar loads, and Amara's phone stays quiet.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="connection-bookkeeping"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="write-least-connections"
+/>

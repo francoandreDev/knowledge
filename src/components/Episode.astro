@@ -1,0 +1,228 @@
+---
+// A lesson told as a scene: one beat at a time on a stage, decisions that
+// open different scenes, and a way back from a wrong one that says why every
+// road tried so far was not it. The script is data (see docs/AUTHORING.md).
+// Without JavaScript every beat is shown in order.
+import { Maximize, Minimize } from "lucide-astro";
+import Character from "./Character.astro";
+import Backdrop from "./Backdrop.astro";
+import Board from "./Board.astro";
+import type { Episode } from "../lib/episode";
+import { setNames } from "../lib/episode";
+import type { Board as BoardData } from "../lib/episode";
+
+interface Props {
+  script: Episode;
+}
+
+const { script } = Astro.props;
+const names = script.names ?? {};
+const nodes = Object.entries(script.nodes);
+const md = (text: string) =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+const boardAt = (beats: { board?: BoardData | null }[], i: number) => {
+  // A board stays on stage until another replaces it (null clears it).
+  for (let k = i; k >= 0; k--)
+    if (beats[k]!.board !== undefined) return beats[k]!.board;
+  return null;
+};
+---
+
+<div
+  class="episode not-prose my-6"
+  data-episode={script.id}
+  data-start={script.start}
+>
+  <div
+    class="ep-frame relative overflow-hidden rounded-2xl border-4 border-slate-900 bg-slate-900 shadow-xl dark:border-slate-700"
+  >
+    <button
+      type="button"
+      data-ep-full
+      aria-pressed="false"
+      aria-label="Full screen"
+      title="Full screen"
+      class="absolute top-2 right-2 z-10 hidden rounded-lg bg-slate-900/80 p-2 text-white hover:bg-slate-900"
+    >
+      <Maximize class="ep-full-on h-5 w-5" aria-hidden="true" />
+      <Minimize class="ep-full-off h-5 w-5" aria-hidden="true" />
+    </button>
+    {
+      nodes.map(([nodeId, node]) => {
+        const set = node.set ?? script.set;
+        const ended = !node.choices && !node.next;
+        return node.beats.map((beat, i) => {
+          const board = boardAt(node.beats, i);
+          const spoken = new Set(node.beats.slice(0, i + 1).map((x) => x.who));
+          const before = i > 0 ? boardAt(node.beats, i - 1) : null;
+
+          const cast = beat.cast ?? node.cast ?? script.cast;
+          return (
+            <div data-beat={i} data-node={nodeId} data-set={set}>
+              <div
+                class:list={[
+                  "relative flex min-h-72 flex-col justify-between gap-1 overflow-hidden pt-2",
+                  beat.text.startsWith("**Where it broke") && "ep-broke",
+                ]}
+              >
+                <Backdrop set={set} />
+                <p class="ep-place ep-plaque absolute top-2 left-2 z-10">
+                  {setNames[set]}
+                </p>
+                <div class="relative flex min-h-24 items-center justify-center px-3">
+                  {board && <Board board={board} previous={before} />}
+                </div>
+                <div class="relative flex items-end gap-1 px-1 sm:gap-2 sm:px-3">
+                  {cast.map((c, n) => (
+                    <div
+                      class:list={[
+                        "flex shrink-0 flex-col items-center",
+                        n === 0 ? "order-1" : "order-3",
+                        c.who === beat.who
+                          ? n === 0
+                            ? "ep-speaking ep-step-right"
+                            : "ep-speaking ep-step-left"
+                          : "opacity-70",
+                        !spoken.has(c.who) && "invisible",
+                        c.who === beat.who &&
+                        !node.beats.slice(0, i).some((x) => x.who === c.who) &&
+                        n === 0
+                          ? "ep-walk-right"
+                          : "ep-walk-left",
+                      ]}
+                    >
+                      <Character
+                        who={c.who}
+                        mood={
+                          c.who === beat.who ? (beat.mood ?? c.mood) : c.mood
+                        }
+                        full
+                        talking={c.who === beat.who}
+                        pose={
+                          ended && !node.back && i === node.beats.length - 1
+                            ? "cheer"
+                            : c.who !== beat.who || !board
+                              ? undefined
+                              : board.type === "screen"
+                                ? "hold"
+                                : beat.board
+                                  ? n === 0
+                                    ? "point-right"
+                                    : "point-left"
+                                  : undefined
+                        }
+                        class="h-24 w-16 sm:h-40 sm:w-24"
+                      />
+                      <span class="mb-1 rounded-full bg-slate-900/80 px-2 text-[10px] font-bold whitespace-nowrap text-white">
+                        {names[c.who] ?? c.who}
+                      </span>
+                    </div>
+                  ))}
+                  <div class="order-2 mb-6 min-w-0 flex-1 self-end">
+                    <p
+                      class:list={[
+                        "ep-line relative rounded-2xl border-2 px-3 py-2 text-sm leading-snug sm:text-base",
+                        beat.who === "narrator"
+                          ? "border-slate-700 bg-slate-900 text-center text-amber-100 italic"
+                          : "border-slate-900 bg-white text-slate-900",
+                        beat.who !== "narrator" &&
+                          (beat.who === cast[0]?.who
+                            ? "say-bubble"
+                            : "say-bubble say-right"),
+                      ]}
+                      set:html={md(beat.text)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        });
+      })
+    }
+    <div
+      data-ep-controls
+      class="hidden border-t-4 border-slate-900 bg-white px-4 py-3 dark:bg-slate-800"
+    >
+      <div
+        data-ep-review
+        class="mb-3 hidden rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-slate-800 dark:bg-amber-950/50 dark:text-slate-100"
+      >
+        <p class="font-bold">Why the other roads were not it</p>
+        <ul class="mt-1 list-disc space-y-1 pl-5"></ul>
+      </div>
+      {
+        nodes.map(
+          ([nodeId, node]) =>
+            node.choices && (
+              <div data-ep-choices={nodeId} class="hidden space-y-2">
+                <p class="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  What do you do?
+                </p>
+                {node.choices.map((c) => (
+                  <button
+                    type="button"
+                    data-to={c.to}
+                    data-right={c.right ? "true" : undefined}
+                    data-why={c.why ? md(c.why) : undefined}
+                    data-label={md(c.label)}
+                    class="block w-full rounded-xl border-2 border-slate-300 px-4 py-2.5 text-left text-sm font-medium text-slate-800 transition hover:border-[var(--accent)] dark:border-slate-600 dark:text-slate-100"
+                  >
+                    <span set:html={md(c.label)} />
+                    <span
+                      data-tried
+                      class="ml-2 hidden text-rose-600 dark:text-rose-400"
+                    >
+                      ✗ tried
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ),
+        )
+      }
+      <div class="mt-2 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          data-ep-back
+          class="rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-40 dark:border-slate-600 dark:text-slate-200"
+          >Previous</button
+        >
+        <button
+          type="button"
+          data-ep-restart
+          class="text-xs font-medium text-slate-500 hover:underline dark:text-slate-400"
+          >Start the scene over</button
+        >
+        <button
+          type="button"
+          data-ep-next
+          class="rounded-full px-5 py-2 text-sm font-bold text-white"
+          style="background: var(--accent)">Continue</button
+        >
+      </div>
+    </div>
+  </div>
+  <script
+    type="application/json"
+    data-ep-graph
+    set:html={JSON.stringify(
+      Object.fromEntries(
+        nodes.map(([id, n]) => [
+          id,
+          { beats: n.beats.length, back: n.back, next: n.next },
+        ]),
+      ),
+    )}
+  />
+</div>
+
+<script>
+  import { initEpisodes } from "../lib/episode";
+  initEpisodes();
+  document.addEventListener("astro:page-load", initEpisodes);
+</script>

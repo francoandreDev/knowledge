@@ -5,6 +5,8 @@
 
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { compile } from "@mdx-js/mdx";
+import remarkGfm from "remark-gfm";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CONTENT_DIR = path.join(ROOT, "src/content");
@@ -143,6 +145,10 @@ async function checkExercisesFile(track, unitSlug) {
         `${where}: missing "explanation" — every exercise must say why the answer is what it is, not just pass/fail.`,
       );
     }
+
+    const board = item.scene?.board;
+    if (board && !board[BOARD_FIELDS[board.type]])
+      problems.push(`${where}: bad "${board.type}" board in its scene.`);
 
     const poolId = item.poolId ?? item.id;
     const prior = poolLevelAndType.get(poolId);
@@ -315,6 +321,209 @@ async function checkInteractivesFile(track, unitSlug) {
   }
 }
 
+// The branching stories in a chapter must be playable: every choice leads to
+// a real scene, every scene is reachable from the first one, and from every
+// scene the reader can still get to an ending (a scene with no choices).
+export function storyProblems(source) {
+  const problems = [];
+  for (const [, body] of source.matchAll(
+    /<Story\b[^>]*>([\s\S]*?)<\/Story>/g,
+  )) {
+    const scenes = new Map();
+    for (const [, id, inner] of body.matchAll(
+      /<Scene\b[^>]*?\bid="([^"]+)"[^>]*>([\s\S]*?)<\/Scene>/g,
+    )) {
+      if (scenes.has(id)) problems.push(`duplicate scene "${id}"`);
+      scenes.set(
+        id,
+        [...inner.matchAll(/<Choice\b[^>]*?\bto="([^"]+)"/g)].map((m) => m[1]),
+      );
+    }
+    if (scenes.size === 0) {
+      problems.push("a <Story> has no <Scene>");
+      continue;
+    }
+    for (const [id, next] of scenes)
+      for (const to of next)
+        if (!scenes.has(to))
+          problems.push(`scene "${id}" points to missing scene "${to}"`);
+    const [start] = scenes.keys();
+    const reached = new Set([start]);
+    for (const id of reached)
+      for (const to of scenes.get(id) ?? []) reached.add(to);
+    const ends = new Set(
+      [...scenes].filter(([, n]) => n.length === 0).map(([id]) => id),
+    );
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [id, next] of scenes)
+        if (!ends.has(id) && next.some((to) => ends.has(to))) {
+          ends.add(id);
+          grew = true;
+        }
+    }
+    for (const id of scenes.keys()) {
+      if (!reached.has(id)) problems.push(`scene "${id}" is unreachable`);
+      if (!ends.has(id)) problems.push(`scene "${id}" never reaches an ending`);
+    }
+  }
+  return problems;
+}
+
+const BOARD_FIELDS = {
+  flow: "from",
+  items: "items",
+  code: "lines",
+  screen: "lines",
+  parts: "parts",
+  message: "lines",
+  sequence: "steps",
+  bytes: "cells",
+  bars: "bars",
+};
+
+// A scripted scene: every road leads somewhere, every wrong choice explains
+// itself, and the ending can be reached from everywhere.
+export function episodeProblems({ start, nodes = {} }) {
+  const problems = [];
+  const next = (n) =>
+    [...(n.choices ?? []).map((c) => c.to), n.back, n.next].filter(Boolean);
+  if (!nodes[start]) return [`start scene "${start}" does not exist`];
+  for (const [id, n] of Object.entries(nodes)) {
+    if (!n.beats?.length) problems.push(`scene "${id}" has no beats`);
+    for (const { board: b } of n.beats ?? []) {
+      if (!b) continue;
+      const field = BOARD_FIELDS[b.type];
+      if (!field || !b[field])
+        problems.push(`scene "${id}" has a bad "${b.type}" board`);
+      if (b.type === "sequence")
+        for (const step of b.steps ?? [])
+          if (!b.actors?.[step.from] || !b.actors?.[step.to])
+            problems.push(`scene "${id}": sequence step names no actor`);
+    }
+    for (const to of next(n))
+      if (!nodes[to])
+        problems.push(`scene "${id}" points to missing scene "${to}"`);
+    for (const c of n.choices ?? [])
+      if (!c.right && !c.why)
+        problems.push(`scene "${id}": wrong choice needs "why"`);
+  }
+  if (problems.length) return problems;
+  const reached = new Set([start]);
+  for (const id of reached) for (const to of next(nodes[id])) reached.add(to);
+  const ends = new Set(
+    Object.keys(nodes).filter((id) => next(nodes[id]).length === 0),
+  );
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const id of Object.keys(nodes))
+      if (!ends.has(id) && next(nodes[id]).some((to) => ends.has(to))) {
+        ends.add(id);
+        grew = true;
+      }
+  }
+  for (const id of Object.keys(nodes)) {
+    if (!reached.has(id)) problems.push(`scene "${id}" is unreachable`);
+    if (!ends.has(id)) problems.push(`scene "${id}" never reaches an ending`);
+  }
+  return problems;
+}
+
+async function checkChapters(track, unitSlug, files) {
+  const chapters = files.filter((f) => /^c\d{2}-/i.test(f)).sort();
+  if (chapters.length === 0) return;
+  const key = `${track}/${unitSlug}`;
+  if (files.some((f) => /^l[123]/i.test(f)))
+    problems.push(`${key}: mixes chapter files with L1/L2/L3 files.`);
+
+  const dir = path.join(CONTENT_DIR, track, unitSlug);
+  const exercises = await readFile(path.join(dir, "exercises.json"), "utf8")
+    .then((raw) => JSON.parse(raw).items ?? [])
+    .catch(() => []);
+  const practice = new Set(
+    exercises.filter((e) => e.tier === "practice").map((e) => e.topicId),
+  );
+  const exam = exercises.filter((e) => e.tier === "exam");
+  for (const level of [1, 2, 3])
+    if (!exam.some((e) => e.level === level))
+      problems.push(`${key}: no exam question of difficulty ${level}.`);
+
+  let previous = 1;
+  let stories = 0;
+  const used = new Set();
+  for (const [i, file] of chapters.entries()) {
+    const source = await readFile(path.join(dir, file), "utf8");
+    const where = `${key}/${file}`;
+    if (Number(file.slice(1, 3)) !== i + 1)
+      problems.push(`${where}: chapter numbers must run 01, 02, 03...`);
+    const level = Number(/^level:\s*([123])\s*$/m.exec(source)?.[1]);
+    if (!level) problems.push(`${where}: frontmatter needs "level: 1|2|3".`);
+    else if (level < previous || level > previous + 1)
+      problems.push(`${where}: difficulty must rise one step at a time.`);
+    previous = level || previous;
+    try {
+      Bun.YAML.parse(/^---\n([\s\S]*?)\n---\n/.exec(source)?.[1] ?? "");
+    } catch (err) {
+      problems.push(`${where}: invalid frontmatter: ${err.message}`);
+    }
+    try {
+      await compile(source.replace(/^---\n[\s\S]*?\n---\n/, ""), {
+        remarkPlugins: [remarkGfm],
+      });
+    } catch (err) {
+      problems.push(`${where}: does not compile: ${err.message}`);
+    }
+    for (const [, name] of source.matchAll(
+      /from "\.\/([\w-]+\.episode\.json)"/g,
+    )) {
+      stories += 1;
+      try {
+        const script = JSON.parse(await readFile(path.join(dir, name), "utf8"));
+        for (const problem of episodeProblems(script))
+          problems.push(`${key}/${name}: ${problem}.`);
+      } catch (err) {
+        problems.push(`${key}/${name}: ${err.message}`);
+      }
+    }
+    stories += (source.match(/<Story\b/g) ?? []).length;
+    for (const problem of storyProblems(source))
+      problems.push(`${where}: ${problem}.`);
+    for (const [, topicId] of source.matchAll(/topicId="([^"]+)"/g)) {
+      used.add(topicId);
+      if (!practice.has(topicId))
+        problems.push(`${where}: no practice questions for "${topicId}".`);
+    }
+  }
+  for (const topicId of used) {
+    const of = (tier) =>
+      exercises.filter((e) => e.topicId === topicId && e.tier === tier);
+    // Code topics need fewer items: one exercise is a lot of work.
+    if (of("exam").some((e) => e.type === "code")) continue;
+    if (of("practice").length < 4 || of("exam").length < 3)
+      problems.push(
+        `${key}: topic "${topicId}" needs 4 practice and 3 exam questions.`,
+      );
+  }
+  // Once a unit plays as episodes, all of it does.
+  const sources = await Promise.all(
+    chapters.map((f) => readFile(path.join(dir, f), "utf8")),
+  );
+  if (sources.some((s) => s.includes("<Episode"))) {
+    chapters.forEach((file, i) => {
+      if (!sources[i].includes("<Episode"))
+        problems.push(`${key}/${file}: has no <Episode>.`);
+      if (/<(Story|Shot|Say|Picture)\b/.test(sources[i]))
+        problems.push(`${key}/${file}: still uses the old story components.`);
+    });
+    for (const e of exam)
+      if (!e.scene) problems.push(`${key}: exam item "${e.id}" has no scene.`);
+  }
+  if (stories === 0) problems.push(`${key}: no <Story> in any chapter.`);
+  for (const topicId of new Set(exam.map((e) => e.topicId)))
+    if (!used.has(topicId))
+      problems.push(`${key}: exam topic "${topicId}" is never taught.`);
+}
+
 async function checkFrontmatter(track, unitSlug, files) {
   for (const file of files) {
     const full = path.join(CONTENT_DIR, track, unitSlug, file);
@@ -355,14 +564,15 @@ async function main() {
 
     const { l1, l2, l3 } = levelsPresent(unit.files);
     const status = statusByKey.get(key);
+    const chaptered = unit.files.some((f) => /^c\d{2}-/i.test(f));
 
-    if (!l1 && !l2 && !l3) {
+    if (!chaptered && !l1 && !l2 && !l3) {
       problems.push(
         `src/content/${key}/ has files but none look like L1/L2/L3.`,
       );
     }
 
-    if (status === "done" && !(l1 && l2 && l3)) {
+    if (!chaptered && status === "done" && !(l1 && l2 && l3)) {
       problems.push(
         `${key} is marked "done" in ROADMAP.md but is missing ${[
           !l1 && "L1",
@@ -383,6 +593,7 @@ async function main() {
 
     await checkFrontmatter(unit.track, unit.unitSlug, unit.files);
     await checkExercisesFile(unit.track, unit.unitSlug);
+    await checkChapters(unit.track, unit.unitSlug, unit.files);
     await checkInteractivesFile(unit.track, unit.unitSlug);
   }
 

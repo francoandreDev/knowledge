@@ -1,0 +1,93 @@
+---
+title: "The handshake"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "security",
+  unitSlug: "tls-https",
+};
+
+The certificate gives your phone a public key. But key pair operations are slow, and a page holds a lot of data. What actually encrypts your card number?
+
+## Two kinds of key
+
+A **symmetric** key is one shared key that both encrypts and decrypts. It is fast. The problem is getting it to the other side over a watched network. TLS solves it with a short opening conversation, the **handshake**, that happens before any page data.
+
+## Agreeing on a secret in public
+
+The modern method is called **ECDHE** (Elliptic-Curve Diffie-Hellman, Ephemeral). Each side makes a temporary private value and a matching public value. They swap the **public** values. Each side combines its own private value with the other's public one, and both arrive at the **same secret**. A watcher sees both public values and cannot work out the secret. The secret itself never travels.
+
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant S as Ferry server
+    P->>S: ClientHello: what I support, my public value
+    S->>P: ServerHello: what we use, my public value
+    S->>P: Certificate chain
+    S->>P: Signature with the certificate's private key
+    Note over P,S: Both compute the same secret, never sent
+    P->>S: Finished
+    Note over P,S: Card number travels under symmetric encryption
+```
+
+Why the signature? Without it, the crook in the middle could swap in their own public value. They cannot sign with the ferry's private key.
+
+The "what we use" is a **cipher suite**: the bundle of algorithms for this connection. Both sides offer what they support and pick one they share, so weak ones can be retired over time. No common one means the connection fails.
+
+## What it costs
+
+A **round trip** is a message going there and an answer coming back. In a full handshake, **TLS 1.3** needs one round trip and the older **TLS 1.2** needs two, not counting the setup of the connection underneath.
+
+| Round trip to the server | TLS 1.3 | TLS 1.2 |
+| ------------------------ | ------- | ------- |
+| 10 ms                    | 10 ms   | 20 ms   |
+| 80 ms                    | 80 ms   | 160 ms  |
+| 300 ms                   | 300 ms  | 600 ms  |
+
+<Story id="slow" title="The slow island site">
+<Scene id="start">
+
+The ferry company complains that their page is slow for customers far away. Someone has ideas. Which do you back?
+
+<Choice to="http">Drop HTTPS on everything except the payment page.</Choice>
+<Choice to="rsa">
+  Encrypt all page data with the certificate's public key, skipping the
+  handshake.
+</Choice>
+<Choice to="modern">
+  Turn on TLS 1.3 and serve from a server closer to customers.
+</Choice>
+
+</Scene>
+<Scene id="http" outcome="trap">
+
+Pages load a little sooner, and payment still looks safe. But a tamperer can edit the unprotected timetable page so that its "Pay" button leads elsewhere. The protection you kept is never reached.
+
+<Choice to="modern">Keep everything protected.</Choice>
+
+</Scene>
+<Scene id="rsa" outcome="mistake">
+
+Key pair operations are far slower than symmetric ones and carry little data each. And the server could not reply privately this way. The handshake exists to get a fast shared key.
+
+<Choice to="modern">Keep the handshake, shorten its cost.</Choice>
+
+</Scene>
+<Scene id="modern" outcome="good">
+
+One round trip fewer than before, and each remaining trip is shorter. Most of the delay was distance.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="handshake"
+/>

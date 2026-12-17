@@ -1,0 +1,110 @@
+---
+title: "The consumer in code"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "queues",
+};
+
+Three lines in the payment worker decide whether a gardener pays once. Their **order** is what matters, and this is the one place in the unit where code shows it better than a picture.
+
+## Reading code
+
+A **program** is a list of instructions, here in **JavaScript**. `const` gives a name to a value. A **function** is a named recipe: inputs go in the round brackets, `return` hands back a result and stops.
+
+```js
+const seen = {};
+seen["4471 charge"] = true;
+```
+
+`{}` is an empty **object**, a set of named values. The second line records a key: the square brackets pick the entry with that name, `=` stores a value in it, and `true` means yes. Text in quotes is a **string**, and text after `//` is a note for people that the computer ignores. Reading a key that was never stored gives "nothing", which counts as false.
+
+```js
+function chargeOnce(key, seen, charge) {
+  if (seen[key]) return false; // already done: skip
+  seen[key] = true; // claim the key
+  charge(); // do the work
+  return true;
+}
+```
+
+`if (x) return false;` means: when `x` is true, stop here. `charge` is a function handed in as an input, and `charge()` runs it.
+
+This plain object is a stand-in for the shared store. A real store does the check and the claim as one atomic operation, with waiting that is left out here.
+
+## The catch in claiming first
+
+If `charge()` fails, the key is already recorded. The retry is skipped and the gardener is never charged. The function needs to take the claim back:
+
+```js
+function chargeOnce(key, seen, charge) {
+  if (seen[key]) return false;
+  seen[key] = true;
+  try {
+    charge();
+  } catch (error) {
+    delete seen[key]; // give the key back
+    throw error; // report the failure
+  }
+  return true;
+}
+```
+
+`try` runs a block; if something fails inside (is **thrown**), `catch` runs. `delete` removes the key. `throw` passes the failure on, so the message is not acked.
+
+| Order of steps    | Crash between them leads to |
+| ----------------- | --------------------------- |
+| Work, then record | The work may be done twice  |
+| Record, then work | The work may never be done  |
+
+A sudden crash skips `catch` too. Two safer designs: write the effect and the key **in the same database transaction** (both happen or neither does), when the effect is in your database; or give the other service the same idempotency key, so a repeat is harmless there.
+
+## Beyond one consumer
+
+Charging **and** reducing stock in two separate systems can be left half done, even with keys. A related trap is saving an order and sending its message as two separate steps. One common answer, the **outbox pattern**, saves the order and a "to send" note in one transaction, and a separate process sends the note. You met it by hand in chapter 1.
+
+<Story id="final" title="Code review">
+<Scene id="start">
+
+A pull request (a proposed change to the code, sent for review) records the key **after** the charge, and its test passes. What do you write?
+
+<Choice to="ok">
+  Approve: the test sends the message twice and charges once.
+</Choice>
+<Choice to="memory">Ask for a faster list in memory.</Choice>
+<Choice to="crash">Ask what happens if the worker dies after charging.</Choice>
+
+</Scene>
+<Scene id="ok" outcome="trap">
+
+The test sends the copies one after the other, on one healthy worker. Real repeats come from crashes and from two workers at once, and neither was tried.
+
+<Choice to="crash">Test the bad moments.</Choice>
+
+</Scene>
+<Scene id="memory" outcome="mistake">
+
+Speed is not the problem. Memory is lost at restart and not shared between copies.
+
+<Choice to="crash">Look at failures.</Choice>
+
+</Scene>
+<Scene id="crash" outcome="good">
+
+The author adds the payment service's idempotency key, an atomic shared record and a test that fails between the steps. The gardener pays once.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="consumer-code"
+/>

@@ -14,8 +14,17 @@ import {
   ArrowLeft,
   ArrowRight,
 } from "lucide-astro";
+import InteractiveDemo from "./InteractiveDemo.astro";
+import type { InteractiveDemoItem } from "../lib/curriculum";
 
 interface Props {
+  chapters?: {
+    id: string;
+    title: string;
+    level: 1 | 2 | 3;
+    Content: import("astro/runtime/server/index.js").AstroComponentFactory;
+    demos: InteractiveDemoItem[];
+  }[];
   hasL1: boolean;
   hasL2: boolean;
   hasL3: boolean;
@@ -25,7 +34,18 @@ interface Props {
 }
 
 const { hasL1, hasL2, hasL3, hasExam, track, unitSlug } = Astro.props;
-const stages = [
+const { chapters = [] } = Astro.props;
+const levelIcons = [FileText, Lightbulb, Code2];
+const chapterStages = chapters.map((c, i) => ({
+  id: c.id,
+  name: String(i + 1),
+  label: `${i + 1} · ${c.title}`,
+  icon: levelIcons[c.level - 1]!,
+  tone: `l${c.level}`,
+  Content: c.Content,
+  demos: c.demos,
+}));
+const levelStages = [
   { id: "l1", name: "L1", label: "L1 · Summary", icon: FileText },
   { id: "l2", name: "L2", label: "L2 · Concept", icon: Lightbulb },
   { id: "l3", name: "L3", label: "L3 · Deep dive", icon: Code2 },
@@ -36,6 +56,15 @@ const stages = [
       s.id as "l1" | "l2" | "l3" | "exam"
     ],
 );
+const stages = [
+  ...chapterStages,
+  ...levelStages.map((s) => ({
+    ...s,
+    tone: s.id,
+    Content: undefined,
+    demos: undefined,
+  })),
+];
 const first = stages[0]?.id ?? "l1";
 ---
 
@@ -85,9 +114,17 @@ const first = stages[0]?.id ?? "l1";
             <div
               data-tab-panel={stage.id}
               data-stage-label={stage.label}
+              data-tone={stage.tone}
               class:list={["prose-panel", first !== stage.id && "hidden"]}
             >
-              <slot name={stage.id} />
+              {stage.Content ? (
+                <Fragment>
+                  <stage.Content />
+                  <InteractiveDemo demos={stage.demos!} />
+                </Fragment>
+              ) : (
+                <slot name={stage.id} />
+              )}
               <div data-level-end={stage.id} />
               <div
                 data-stage-nav
@@ -144,8 +181,7 @@ const first = stages[0]?.id ?? "l1";
   </div>
 
   <nav
-    class="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 mx-auto md:bottom-3 mt-8 grid w-full max-w-md gap-1 rounded-2xl border-2 border-slate-200 bg-white/95 p-1 shadow-lg backdrop-blur dark:border-slate-700 dark:bg-slate-900/95"
-    style={`grid-template-columns: repeat(${stages.length}, minmax(0, 1fr))`}
+    class="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 mx-auto md:bottom-3 mt-8 flex w-full max-w-md gap-1 overflow-x-auto rounded-2xl border-2 border-slate-200 bg-white/95 p-1 shadow-lg backdrop-blur dark:border-slate-700 dark:bg-slate-900/95"
     role="tablist"
     aria-label="Stages"
   >
@@ -156,7 +192,7 @@ const first = stages[0]?.id ?? "l1";
           role="tab"
           data-tab-button={stage.id}
           aria-selected={stage.id === first ? "true" : "false"}
-          class="relative flex flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-xs font-bold text-slate-500 transition hover:text-slate-900 aria-selected:bg-[var(--accent-soft-bg)] dark:text-slate-400 dark:hover:text-slate-100"
+          class="relative flex min-w-11 flex-1 flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-xs font-bold text-slate-500 transition hover:text-slate-900 aria-selected:bg-[var(--accent-soft-bg)] dark:text-slate-400 dark:hover:text-slate-100"
         >
           <stage.icon class="h-5 w-5" aria-hidden="true" />
           {stage.name}
@@ -606,7 +642,12 @@ const first = stages[0]?.id ?? "l1";
           // Rail accent follows the stage, same as the panel does.
           root
             .querySelector<HTMLElement>("aside")
-            ?.setAttribute("data-tab-panel-accent", target);
+            ?.setAttribute(
+              "data-tab-panel-accent",
+              panels.find((p) => p.dataset.tabPanel === target)?.dataset.tone ??
+                target,
+            );
+          targetButton.scrollIntoView({ block: "nearest", inline: "nearest" });
           renderToc(target);
           if ((stepsOf[target]?.length ?? 0) > 1) {
             if (stepIdx[target] === undefined) {

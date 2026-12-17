@@ -1,0 +1,87 @@
+---
+title: "Surviving a crash: durability"
+level: 2
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "transactions",
+};
+
+The screen said "Sale complete". Two seconds later someone tripped over the power cable. When the computer starts again, is the ticket there?
+
+## Two kinds of storage
+
+A computer has **memory**, which is fast and forgets everything when power is lost, and **disk**, which is slower and keeps its contents. A database works on data in memory, because disk is slow. So a change can exist only in memory for a while.
+
+**Durability** promises: once `COMMIT` has returned success, the change survives a crash, a restart included.
+
+## The write-ahead log
+
+Updating all the right places on disk at commit time would be slow, and a crash in the middle would leave them half updated. Instead, the database first **appends** a note of the change to the end of a file, the **write-ahead log**, and makes sure that note is really on disk. Only then does it answer "committed". The tables on disk are updated later, at leisure.
+
+"Write-ahead" means: the log is written **ahead of** the data.
+
+```mermaid
+sequenceDiagram
+    participant P as Program
+    participant D as Database
+    participant L as Log on disk
+    participant T as Tables on disk
+    P->>D: COMMIT
+    D->>L: append the changes, force to disk
+    L-->>D: safely stored
+    D-->>P: committed
+    D->>T: update the tables, later
+```
+
+"Force to disk" matters: a computer may keep a freshly written file in memory for a while. The database asks the operating system to really store it (on Unix-like systems, a request called `fsync`).
+
+## Recovery
+
+After a crash the database reads its log. Changes of committed transactions that had not reached the tables are applied again (**redo**). Changes of transactions that never committed are discarded, or removed if they had partly reached the tables (**undo**). So the log serves atomicity as well as durability. You rarely see it work, and it earns its place on the one day you need it.
+
+| Crash happens                                  | After restart       |
+| ---------------------------------------------- | ------------------- |
+| Before the commit is in the log                | The sale is absent  |
+| After it is in the log, tables not yet updated | The sale is present |
+
+## What durability does not cover
+
+The log protects against a crash. It does not protect against a destroyed disk or someone deleting data by mistake and committing it. For those you need **backups** and copies on other machines.
+
+<Story id="speed" title="The slow Saturday">
+<Scene id="start">
+
+Sales feel slow at the Saturday rush. You find a setting: "Answer commit before the log reaches the disk." It is much faster.
+
+<Choice to="on">Turn it on. Power cuts are rare.</Choice>
+<Choice to="ask">
+  Ask what may be lost, and whether tickets can afford it.
+</Choice>
+
+</Scene>
+<Scene id="on" outcome="trap">
+
+It is fast for months. Then the power fails in the rush. A handful of customers hold printed tickets for seats the database now says are free, and those seats are sold again. Nothing warned you, because nothing failed until then.
+
+<Choice to="ask">Weigh the loss properly.</Choice>
+
+</Scene>
+<Scene id="ask" outcome="good">
+
+The setting trades the last moments of committed sales for speed. That may be fine for a count of page visits. For money and seats it is not. You keep durability and look elsewhere for the slowness.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="durability"
+/>

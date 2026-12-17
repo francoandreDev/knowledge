@@ -1,0 +1,91 @@
+---
+title: "Keeping less without losing the failures"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "logging",
+};
+
+The theatre now sells for a whole festival. The logs have grown so large that the storage bill is the biggest item in your budget, and nearly all of it describes purchases that went perfectly well.
+
+## Sampling
+
+**Sampling** means keeping only a part of the records and dropping the rest. The question is which part.
+
+| Method            | When it decides             | Failures kept?                 | Price                           |
+| ----------------- | --------------------------- | ------------------------------ | ------------------------------- |
+| **Head sampling** | When the request starts     | Only by luck                   | Very cheap                      |
+| **Tail sampling** | After the request has ended | Yes, if the rule asks for them | Must hold records until the end |
+
+At the start nobody knows how a request will end. So a 1 in 100 head sample keeps about 1 in 100 of the failures too.
+
+A tail rule can be: keep it if it failed, or if it was slow, otherwise keep 1 in 100.
+
+```mermaid
+flowchart TD
+    R["request ends"] --> E{"failed?"}
+    E -->|yes| K["keep"]
+    E -->|no| S{"very slow?"}
+    S -->|yes| K
+    S -->|no| D{"one of the 1 in 100 picked?"}
+    D -->|yes| K
+    D -->|no| X["drop"]
+```
+
+A cheaper middle way: each program writes one summary entry when a request ends, when the result is already known, and keeps all failures plus a sample of successes. Detail written earlier in the request cannot be recovered this way unless it was held somewhere.
+
+## Two traps
+
+**Decide once per trace.** If the website keeps a request and the email program drops the same one, the trace has holes. The decision travels along with the trace ID, or is taken in one place that sees all the spans.
+
+**Do not count from a sample.** If all failures and 1 in 100 successes are kept, the stored lines look like a disaster. Count with metrics, which see every request.
+
+<Story id="budget" title="Cutting the bill">
+<Scene id="start">
+
+Dana says: "Cut the log bill. But if a buyer complains, I need to know what happened."
+
+<Choice to="head">Keep a random 1 in 100 requests.</Choice>
+<Choice to="errorsOnly">Keep every failure and drop every success.</Choice>
+<Choice to="rule">
+  Keep every failure and slow request, plus 1 in 100 of the rest.
+</Choice>
+
+</Scene>
+<Scene id="head" outcome="trap">
+
+The bill falls by about 99 percent and everyone cheers. A buyer complains about a failed payment, and there is a 99 percent chance its records were thrown away.
+
+<Choice to="rule">Choose by result, not by luck.</Choice>
+
+</Scene>
+<Scene id="errorsOnly" outcome="mistake">
+
+A buyer says they were charged twice, and both charges "succeeded". You have nothing on either. You also have no example of a normal purchase to compare a broken one with.
+
+<Choice to="rule">Keep a slice of normal life.</Choice>
+
+</Scene>
+<Scene id="rule" outcome="good">
+
+Storage drops to a small fraction, and every failed or slow purchase is still there. You also know the rule's limit: if nearly everything starts failing, nearly everything is kept, so set a maximum for that day.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="sampling-strategies"
+/>
+
+## What you can now do
+
+When Dana calls, you should not be hearing the news for the first time. An alert on a symptom tells you, a metric says how widespread, a trace says where, and structured logs say why.

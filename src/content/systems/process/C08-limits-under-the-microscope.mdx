@@ -1,0 +1,146 @@
+---
+title: "Hitting the limits on purpose"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = { track: "systems", unitSlug: "process" };
+
+The station's volunteer coordinator asks you to show, not just say, what "stack overflow", "segmentation fault" and "memory grows" look like, so the next volunteer recognises them. You run small experiments on a spare Linux computer.
+
+## Experiment 1: recursion without an end
+
+```python
+def count_down(n):
+    return count_down(n - 1)
+
+try:
+    count_down(10)
+except RecursionError as error:
+    print("Stopped:", error)
+```
+
+```
+Stopped: maximum recursion depth exceeded
+```
+
+`def` names a function; `return` hands back a result. A function that uses itself is **recursive**. This one never stops, so frames pile up. `try` and `except` mean "attempt this, and if this kind of error happens, do that instead".
+
+Notice who stopped it: **Python**, not the kernel. Python counts how deep you are and raises an error you can handle, well before the real stack is full.
+
+## Experiment 2: a real segmentation fault
+
+```python
+import ctypes
+ctypes.string_at(0)
+```
+
+`ctypes` lets Python reach raw memory, and this asks for the contents of address 0, which is unmapped.
+
+```
+Segmentation fault
+```
+
+No `except` can catch this as an ordinary Python error: the kernel ends the process with `SIGSEGV`. In a Linux terminal its exit code shows as `139`, which is 128 plus the signal's number, 11.
+
+In languages without Python's guard, such as C, runaway recursion runs off the end of the real stack and dies the same way.
+
+## Experiment 3: watching memory grow
+
+```python
+import tracemalloc
+
+tracemalloc.start()
+
+def used():
+    current, highest = tracemalloc.get_traced_memory()
+    return current // 1_000_000   # megabytes
+
+print(used())
+notes = []
+for i in range(100):
+    notes.append(bytearray(1_000_000))
+print(used())
+notes.clear()
+print(used())
+```
+
+```
+0
+100
+0
+```
+
+`tracemalloc` reports how much memory Python's own objects hold. `for i in range(100)` repeats the indented line 100 times (`#` starts a note for humans, `//` divides and drops the remainder, and `current, highest = ...` names two results at once), each time adding a block of one million bytes to the list `notes`. While the list holds them they stay; after `clear()` nothing refers to them and Python frees them. (The figure from the OS may not drop as far: a process often keeps freed memory to reuse it.)
+
+## Experiment 4: reading the kernel's own notes
+
+On Linux, the file `/proc/self/maps` lists the regions of the process that reads it. The code goes through it line by line: `in` asks whether a line contains a piece of text, `or` means either one is enough, and `.strip()` trims the line break.
+
+```python
+for line in open("/proc/self/maps"):
+    if "[heap]" in line or "[stack]" in line:
+        print(line.strip())
+```
+
+```
+55dac2745000-55dac289c000 rw-p 00000000 00:00 0    [heap]
+7ffe31560000-7ffe31582000 rw-p 00000000 00:00 0    [stack]
+```
+
+Your numbers will differ. The first two are the start and end addresses of the region. `r` means readable, `w` writable, a dash in the third place means not executable, and `p` private (writes are not shared with other processes). The two regions are very far apart. Large allocations often appear as separate regions without the `[heap]` label. Windows outside WSL and macOS offer different tools for the same view.
+
+<Story id="ulimit" title="The proposed fix">
+<Scene id="start">
+
+A volunteer's import script dies from recursion on a very long playlist. Their proposal: "Just make the stack limit bigger." What do you say?
+
+<Choice to="bigger">
+  Good: with a big enough stack it can never overflow.
+</Choice>
+<Choice to="catch">Wrap it in `try` and ignore the error.</Choice>
+<Choice to="loop">
+  Rewrite the step as a loop, so depth no longer grows with the playlist.
+</Choice>
+
+</Scene>
+<Scene id="bigger" outcome="trap">
+
+Today's playlist now imports, so it looks fixed. The limit merely moved: a longer playlist hits it again. A very large limit also lets a truly endless recursion eat much more memory before anyone notices.
+
+<Choice to="loop">Remove the growth.</Choice>
+
+</Scene>
+<Scene id="catch" outcome="mistake">
+
+The script no longer shows an error, and it also no longer imports the playlist: the work stopped part way. Ignoring an error does not do the job that failed.
+
+<Choice to="loop">Fix the job itself.</Choice>
+
+</Scene>
+<Scene id="loop" outcome="good">
+
+A loop handles one song, then the next, reusing the same frame. A playlist of ten songs or a million uses the same stack depth. A higher limit is reasonable only when depth has a known, modest maximum.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="stack-limits"
+/>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="heap-and-leaks"
+/>
+
+## What you can now do
+
+When something runs on a computer you can name it: which process, which PID, what it asked the kernel for, where its memory lives and why it ended. The persistence unit follows what survives after a process ends, sockets shows how processes talk over a network, and concurrency asks what happens when many things need a turn at once.

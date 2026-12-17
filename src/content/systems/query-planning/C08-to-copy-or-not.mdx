@@ -1,0 +1,94 @@
+---
+title: "To copy or not to copy"
+level: 3
+---
+
+import Story from "../../../components/Story.astro";
+import Scene from "../../../components/Scene.astro";
+import Choice from "../../../components/Choice.astro";
+import PracticeCheck from "../../../components/PracticeCheck.astro";
+
+export const unit = {
+  track: "systems",
+  unitSlug: "query-planning",
+};
+
+The most visited screen is the public "who has what" board. Kai proposes: "Store the member's name on each loan. Then we never need the join." Is that a good idea?
+
+## Normalization: each fact once
+
+Our design stores Bruno's name in exactly one place, the `members` table. Loans only point at it. Splitting data into tables so that each fact lives in one place is called **normalization**.
+
+Its strength: to rename Bruno, you change one row. There is no way for two copies to disagree, because there are no copies. Its cost: reading a loan with a name needs a join.
+
+A normalized design does **not** cause N+1. A join reads it in one query. N+1 comes from how the app asks.
+
+## Denormalization: copy on purpose
+
+**Denormalization** means deliberately storing a copy of a fact to make a particular read cheaper.
+
+| id  | member_id | member_name | book         |
+| --- | --------- | ----------- | ------------ |
+| 901 | 2         | Bruno       | Atlas        |
+| 903 | 2         | Bruno       | Cold Harbour |
+
+Now the board reads one table. The bill arrives when something changes:
+
+```mermaid
+flowchart TB
+    R["Bruno changes their name"] --> N["Normalized: update 1 member row"]
+    R --> D["Denormalized: update the member row AND every loan with the copy"]
+```
+
+And every piece of code that creates loans or edits names must keep the copy right: the website, the import script, the admin tool. Miss one and the copies drift apart silently.
+
+Ways to keep them in step: change everything in one **transaction** (a group of changes that all happen or none happen), let the database do the copying with a **trigger** (a rule it runs on every change), or rebuild the copy regularly and accept that it lags.
+
+Not every copy is a mistake waiting to happen. A receipt stores the price **paid at the time**. That must not change when the price does, so it is a different fact, not a duplicate.
+
+## Decide from the access pattern
+
+The **access pattern** is how the data is actually used: what is read, how often, and how often it changes.
+
+| Question                            | Leans towards copying | Leans towards not copying |
+| ----------------------------------- | --------------------- | ------------------------- |
+| How often is it read this way?      | Constantly            | Now and then              |
+| How often does the original change? | Rarely                | Often                     |
+| Is a briefly old value harmful?     | No                    | Yes                       |
+| Have you measured the join as slow? | Yes                   | No                        |
+
+Order matters: first remove N+1, then check the plan and indexes, and only then consider copying.
+
+<Story id="board" title="The board">
+<Scene id="start">
+
+The board uses one join on an indexed id and loads quickly. Kai still wants to copy the names. What do you advise?
+
+<Choice to="copy">Copy them now, before it gets slow.</Choice>
+<Choice to="keep">Keep the join, and measure again as data grows.</Choice>
+
+</Scene>
+<Scene id="copy" outcome="trap">
+
+The board is as quick as before. Months later an import script, written by someone who did not know about the copy, adds 3,000 loans with blank names. Rosa finds out from a member.
+
+<Choice to="keep">Remove the copy, since nothing needed it.</Choice>
+
+</Scene>
+<Scene id="keep" outcome="good">
+
+You keep one source of truth. You write down what would change your mind: the join showing up as the main cost on a page that matters. That is the whole unit in one habit: count the queries, read the plan, and only then change the shape of the data.
+
+</Scene>
+</Story>
+
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="norm-denorm"
+/>
+<PracticeCheck
+  track={unit.track}
+  unitSlug={unit.unitSlug}
+  topicId="denorm-tradeoff"
+/>
