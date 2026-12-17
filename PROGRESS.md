@@ -3905,3 +3905,4 @@ Audited all content, roadmap rows and teasers for level labels (junior/senior/st
 - `Episode.astro` + `cNN.episode.json`: approved by the user. All 8 pilot chapters converted; staging added (drawn sets, full-body characters, acting objects).
 - Pending: user review of chapters 2-8 and the staging; then convert the other 62 chaptered units and write the remaining 183 in this format.
 - Pilot approved for chapters 1-8. Added: exam scenes, characters that walk in, step up, point, hold the phone and react; place-change transitions.
+- 2026-12-17: 82/246 done. Usage limit cut a batch; resumed. The 19 units of commit 9dacedb still need a review pass and a browser sweep (systems, git-teamwork, security also need the sweep).
