@@ -58,3 +58,5 @@ State only what you are confident is correct. Do not invent statistics, studies,
 - Code exercise: the untouched `starterCode` must fail at least one test.
 - Quote a `title` that contains `"`, `:` or `#`.
 - The scratch directory is shared between parallel agents: put helper scripts in a subfolder named after your unit.
+- Every exam `scene` sets `name` for its speaker (the same as in the episodes), or it shows the pilot's default name.
+- Keep the stage short: a board no taller than about 6 rows (a sequence with a few steps, a message of at most 6 lines when its speaker also has a long line), and spoken lines under about 120 characters.
