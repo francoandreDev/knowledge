@@ -388,16 +388,18 @@ const BOARD_FIELDS = {
 // Every drawing a board asks for must exist, or the build fails on it.
 export function unknownIcons(board) {
   if (!board) return [];
-  const names = [
-    board.packet,
-    board.from?.icon,
-    board.to?.icon,
-    ...(board.items ?? []).map((x) => x.icon),
-    ...(board.actors ?? []).map((x) => x.icon),
-  ];
-  return names.filter(
-    (n) => typeof n === "string" && !emoji.icons[n] && !emoji.aliases?.[n],
-  );
+  // Every drawn thing needs an icon; only a flow packet is optional.
+  const drawn = [
+    board.from,
+    board.to,
+    ...(board.items ?? []),
+    ...(board.actors ?? []),
+  ].filter((x) => x && typeof x === "object");
+  const names = drawn.map((x) => x.icon);
+  if (board.packet !== undefined) names.push(board.packet);
+  return names
+    .filter((n) => !(emoji.icons[n] || emoji.aliases?.[n]))
+    .map(String);
 }
 
 const MOODS = new Set(["calm", "happy", "worried", "surprised", "thinking"]);
