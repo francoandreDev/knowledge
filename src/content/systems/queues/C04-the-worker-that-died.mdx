@@ -3,85 +3,33 @@ title: "The worker that died"
 level: 2
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c04.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "queues",
 };
 
-The payment worker takes "charge 9 euros for order 4471". The charge succeeds. Before the worker can report back, its computer restarts. What does the queue do now?
+<Episode script={script} />
 
-Recap: an ack is the reply meaning "done", and at-least-once means sending again when no ack comes.
+<div data-after-episode hidden>
 
-## Hidden, not deleted
+### Your notes from this scene
 
-The queue cannot ask a dead worker anything. So when it hands out a message it does not delete it. It **hides** it from other workers and starts a timer, called the **visibility timeout** (the name used by Amazon's SQS queue; other queue systems have their own mechanisms for the same problem).
+| Signal                       | The queue...             |
+| ---------------------------- | ------------------------ |
+| **ack** (finished)           | deletes the message      |
+| **nack** (could not do it)   | makes it available again |
+| Silence until the timer ends | makes it available again |
 
-Then one of three things happens:
-
-| Signal                       | Meaning           | The queue...             |
-| ---------------------------- | ----------------- | ------------------------ |
-| **ack**                      | Finished          | deletes the message      |
-| **nack** (negative ack)      | I could not do it | makes it available again |
-| Silence until the timer ends | Unknown           | makes it available again |
-
-```mermaid
-sequenceDiagram
-    participant Q as Queue
-    participant A as Worker A
-    participant B as Worker B
-    Q->>A: charge order 4471 (hidden, timer starts)
-    A->>A: charge succeeds
-    Note over A: restarts before the ack
-    Note over Q: timer ends, no ack
-    Q->>B: charge order 4471 again
-```
-
-Worker B charges again. The queue did exactly what it promised. It cannot tell "died before charging" from "died after charging".
-
-A nack is faster than silence: the message returns at once instead of after the whole timer. Some workers ask for a delay, so a broken service it relies on is not hammered.
-
-## How long should the timer be?
-
-Longer than the work normally takes. If the work takes 2 minutes and the timer is 30 seconds, the message reappears while the first worker is still busy, and a second one starts the same job. Too long, and a message from a dead worker waits for ages.
-
-<Story id="timer" title="The double parcel">
-<Scene id="start">
-
-Printing a shipping label takes about 2 minutes. The visibility timeout is 30 seconds. Gardeners receive two parcels. What do you change?
-
-<Choice to="early">Ack as soon as the message arrives, before printing.</Choice>
-<Choice to="workers">Add more workers so labels get done sooner.</Choice>
-<Choice to="longer">Make the timeout comfortably longer than the work.</Choice>
-
-</Scene>
-<Scene id="early" outcome="trap">
-
-The duplicates stop. But if the worker dies while printing, the queue has already forgotten the message, and a parcel is never sent. You silently switched to at-most-once.
-
-<Choice to="longer">Ack after the work.</Choice>
-
-</Scene>
-<Scene id="workers" outcome="mistake">
-
-Each label still takes 2 minutes, longer than the timer, so the message still reappears. Now there is nearly always a free worker to grab it at once, and the second parcels keep coming.
-
-<Choice to="longer">Fix the timer.</Choice>
-
-</Scene>
-<Scene id="longer" outcome="good">
-
-Set it to several minutes, or have the worker extend it while still working, which some queues allow. Early repeats stop. Crashes can still cause one, which is why the next chapter exists.
-
-</Scene>
-</Story>
+Ack after the work. Make the **visibility timeout** (SQS's name) comfortably longer than the work.
 
 <PracticeCheck
   track={unit.track}
   unitSlug={unit.unitSlug}
   topicId="ack-visibility"
 />
+
+</div>

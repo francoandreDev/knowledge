@@ -7,6 +7,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compile } from "@mdx-js/mdx";
 import remarkGfm from "remark-gfm";
+import emoji from "@iconify-json/fluent-emoji-flat/icons.json";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CONTENT_DIR = path.join(ROOT, "src/content");
@@ -149,6 +150,8 @@ async function checkExercisesFile(track, unitSlug) {
     const board = item.scene?.board;
     if (board && !board[BOARD_FIELDS[board.type]])
       problems.push(`${where}: bad "${board.type}" board in its scene.`);
+    for (const name of unknownIcons(board))
+      problems.push(`${where}: unknown icon "${name}" in its scene.`);
 
     const poolId = item.poolId ?? item.id;
     const prior = poolLevelAndType.get(poolId);
@@ -382,6 +385,21 @@ const BOARD_FIELDS = {
   bars: "bars",
 };
 
+// Every drawing a board asks for must exist, or the build fails on it.
+export function unknownIcons(board) {
+  if (!board) return [];
+  const names = [
+    board.packet,
+    board.from?.icon,
+    board.to?.icon,
+    ...(board.items ?? []).map((x) => x.icon),
+    ...(board.actors ?? []).map((x) => x.icon),
+  ];
+  return names.filter(
+    (n) => typeof n === "string" && !emoji.icons[n] && !emoji.aliases?.[n],
+  );
+}
+
 // A scripted scene: every road leads somewhere, every wrong choice explains
 // itself, and the ending can be reached from everywhere.
 export function episodeProblems({ start, nodes = {} }) {
@@ -396,6 +414,8 @@ export function episodeProblems({ start, nodes = {} }) {
       const field = BOARD_FIELDS[b.type];
       if (!field || !b[field])
         problems.push(`scene "${id}" has a bad "${b.type}" board`);
+      for (const name of unknownIcons(b))
+        problems.push(`scene "${id}": unknown icon "${name}"`);
       if (b.type === "sequence")
         for (const step of b.steps ?? [])
           if (!b.actors?.[step.from] || !b.actors?.[step.to])

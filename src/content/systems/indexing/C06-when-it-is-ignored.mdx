@@ -3,98 +3,28 @@ title: "When the database ignores your index"
 level: 2
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c06.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "indexing",
 };
 
-You added an index on `email`. The desk is fast. Then the marketing volunteer complains: "Counting members with a Gmail address takes forever. Isn't email indexed?"
+<Episode script={script} />
 
-It is. An index is **not an order to the database**. It is one possible route, and the route has to be usable and worth it.
+<div data-after-episode hidden>
 
-## Who chooses the route
+### Your notes from this scene
 
-Part of the database, the **query planner**, looks at your query and at statistics about your data, compares the ways to answer, and picks the one it estimates to be cheapest. Put `EXPLAIN` in front of a query and the database describes the chosen route instead of running it. The words differ between databases; you are looking for whether it says it scans the table or uses your index.
+| Why the index is not used         | What helps                                  |
+| --------------------------------- | ------------------------------------------- |
+| The start of the value is unknown | Store the part you search in its own column |
+| The value is changed first        | An **expression index**, on `LOWER(email)`  |
+| Most rows match                   | Nothing to fix: a scan is often cheapest    |
 
-## Reason 1: the start of the value is unknown
-
-The index is sorted from the first letter onward.
-
-| Condition                  | Can the sorted index narrow it?                  |
-| -------------------------- | ------------------------------------------------ |
-| `email LIKE 'amara%'`      | Yes, often: all matches sit together             |
-| `email LIKE '%@gmail.com'` | No: matches are scattered across the whole order |
-
-Looking for every word in a dictionary that **ends** in "ing" means reading the dictionary.
-
-## Reason 2: you changed the value before comparing
-
-`LOWER(email)` turns text into small letters. It is a **function**: something that takes a value and gives back a result.
-
-```sql
-SELECT * FROM members WHERE LOWER(email) = 'amara@example.org';
-```
-
-The index is sorted by the stored email, not by the lower-cased result, so the plain index does not fit. Many databases let you index the calculation itself:
-
-```sql
-CREATE INDEX members_lower_email_idx ON members (LOWER(email));
-```
-
-This is called an **expression index**.
-
-## Reason 3: the index would not narrow much
-
-**Selectivity** is how much a condition cuts down the rows. `email = ...` leaves one row in two million: highly selective. `is_active = true`, when 95 of every 100 members are active, leaves almost everyone: poorly selective.
-
-Following an index means jumping from the index to the table once per match. For most of the table, that jumping costs more than reading the table straight through, so the planner may scan. That is a good decision, not a bug.
-
-Selectivity belongs to the **value asked for**, not only to the column. The 5 in 100 who are inactive are a small group, and the same index can help to find them. In SQL, "is not equal to" is written `<>`.
-
-```mermaid
-flowchart TD
-    A["A query with a condition"] --> B{"Does an index fit<br/>the condition?"}
-    B -->|"No"| S["Scan the table"]
-    B -->|"Yes"| C{"Does it narrow<br/>the rows enough?"}
-    C -->|"No"| S
-    C -->|"Yes"| I["Use the index"]
-```
-
-<Story id="gmail" title="The Gmail count">
-<Scene id="start">
-
-The count of Gmail members runs every hour and is slow. The condition is `email LIKE '%@gmail.com'`.
-
-<Choice to="again">Create a second index on the email column.</Choice>
-<Choice to="explain">Ask the database for its plan with EXPLAIN.</Choice>
-<Choice to="force">Change it to `LIKE 'gmail%'` so the index is used.</Choice>
-
-</Scene>
-<Scene id="again" outcome="mistake">
-
-The new index is sorted exactly like the old one, so it fits no better. Writes now pay for two indexes.
-
-<Choice to="explain">Find out why the first one is not used.</Choice>
-
-</Scene>
-<Scene id="force" outcome="trap">
-
-It is fast now. It also answers a different question: emails that **start** with "gmail". The count is wrong, and a quick wrong number can go unnoticed for months.
-
-<Choice to="explain">Put the right question back and read the plan.</Choice>
-
-</Scene>
-<Scene id="explain" outcome="good">
-
-The plan shows a full scan, because the start of the value is unknown. A clean solution is to store the part after `@` in its own column, say `email_domain`, and ask `email_domain = 'gmail.com'`. If Gmail members are a large share of everyone, the planner may still scan, and you would instead keep the count ready or run it less often.
-
-</Scene>
-</Story>
+The **query planner** picks the route; `EXPLAIN` shows it. **Selectivity** is how much a condition cuts down the rows, and it depends on the value asked for.
 
 <PracticeCheck
   track={unit.track}
@@ -107,3 +37,5 @@ The plan shows a full scan, because the start of the value is unknown. A clean s
   unitSlug={unit.unitSlug}
   topicId="selectivity"
 />
+
+</div>

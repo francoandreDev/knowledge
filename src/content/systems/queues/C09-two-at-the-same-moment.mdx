@@ -3,87 +3,28 @@ title: "Two at the same moment"
 level: 3
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c09.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "queues",
 };
 
-A colleague's fix: "I keep a list of handled keys in the worker. Duplicates are solved." The test sends the same message twice and passes. You run three copies of the worker. What can happen?
+<Episode script={script} />
 
-## Shared
+<div data-after-episode hidden>
 
-Each copy has its own list in its own memory. A repeat that lands on another copy looks new. The record must live in a **shared** store that all copies see, such as a database.
+### Your notes from this scene
 
-## Atomic
+| Word or idea         | What it means            |
+| -------------------- | ------------------------ |
+| **Shared** store     | All worker copies see it |
+| **Atomic** operation | One indivisible step     |
+| **TTL**              | How long a key is kept   |
 
-Shared is not enough. "Look whether the key is there, then add it" is two steps, and two workers can both look before either adds:
-
-```mermaid
-sequenceDiagram
-    participant A as Worker A
-    participant S as Shared store
-    participant B as Worker B
-    A->>S: seen "4471 charge"?
-    B->>S: seen "4471 charge"?
-    S-->>A: no
-    S-->>B: no
-    A->>A: charge
-    B->>B: charge again
-```
-
-An **atomic** operation happens as one indivisible step: nothing can slip in between. You need "record this key only if it is absent, and tell me whether I did it". Exactly one caller is told yes. Databases offer this. Many are asked questions in a language called SQL, where a column marked unique refuses a second copy of a key (some write this as `INSERT ... ON CONFLICT DO NOTHING`). Redis, a fast data store, has `SET key value NX`.
-
-Two overlapping tasks inside a **single** program can have the same race, so one copy does not make you safe either.
-
-## How long to remember
-
-Keeping keys forever costs storage without end, so keys get a lifetime, a **TTL** (time to live). It must outlast every moment at which a repeat can still arrive:
-
-| TTL compared with the longest possible gap before a repeat | Result                                         |
-| ---------------------------------------------------------- | ---------------------------------------------- |
-| Shorter                                                    | A late repeat looks new                        |
-| Equal                                                      | Small delays or clock differences slip through |
-| Comfortably longer                                         | Repeats are caught                             |
-
-With a 5 minute visibility timeout and 4 attempts, redeliveries alone can span 20 minutes, plus any waiting in between. A dead-letter replay can come weeks later. Count that too.
-
-<Story id="ttl" title="The replay">
-<Scene id="start">
-
-Keys are kept for 1 hour. You are about to replay dead letters from three weeks ago. What do you do?
-
-<Choice to="go">Replay: the consumer is idempotent.</Choice>
-<Choice to="forever">Forbid replays from now on.</Choice>
-<Choice to="check">
-  Check what already happened for each, or extend the retention.
-</Choice>
-
-</Scene>
-<Scene id="go" outcome="trap">
-
-Idempotent for one hour only. Every key from three weeks ago is gone, so messages that had partly succeeded run again. Nothing errors.
-
-<Choice to="check">Check the memory first.</Choice>
-
-</Scene>
-<Scene id="forever" outcome="mistake">
-
-No more surprises, and no more way to recover lost work. The DLQ becomes a graveyard.
-
-<Choice to="check">Replay safely instead.</Choice>
-
-</Scene>
-<Scene id="check" outcome="good">
-
-You compare the messages with the orders database, replay only the unfinished ones, and raise the TTL above the longest realistic replay delay.
-
-</Scene>
-</Story>
+Record the key only if absent, in one step. Keep it comfortably longer than the latest possible repeat, replays included.
 
 <PracticeCheck
   track={unit.track}
@@ -96,3 +37,5 @@ You compare the messages with the orders database, replay only the unfinished on
   unitSlug={unit.unitSlug}
   topicId="dedupe-ttl"
 />
+
+</div>

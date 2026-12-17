@@ -3,91 +3,34 @@ title: "Two clerks, one seat count"
 level: 2
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c06.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "transactions",
 };
 
-Friday's show is general seating, so the database only keeps a count. Two clerks sell at the same moment. The count says 10. One sells 6, the other 8. Both screens say "sold". The count now says 2.
+<Episode script={script} />
 
-Fourteen tickets have been sold for ten seats, and the count is not even negative.
+<div data-after-episode hidden>
 
-## What happened
+### Your notes from this scene
 
-**Concurrent** means that two things are in progress during the same period. Each clerk's program does three steps: read the count, work out the new one, write it back.
+| Word                    | What it is                                                 |
+| ----------------------- | ---------------------------------------------------------- |
+| **Concurrent**          | In progress during the same period                         |
+| **Lost update**         | One write replaces another because it used an old value    |
+| **Isolation**           | Control over how concurrent transactions affect each other |
+| **Lock** / `FOR UPDATE` | A claim that makes others wait                             |
 
-| Time | Clerk A           | Clerk B           | Count in database |
-| ---- | ----------------- | ----------------- | ----------------- |
-| 1    | Reads 10          |                   | 10                |
-| 2    |                   | Reads 10          | 10                |
-| 3    | Writes 10 - 6 = 4 |                   | 4                 |
-| 4    |                   | Writes 10 - 8 = 2 | 2                 |
-
-B's write is based on a number that was already out of date. It replaced A's result instead of adding to it. This is called a **lost update**.
-
-Both transactions were atomic. Each one's own check ("is there enough?") passed. The fault lies between them, so this is the job of **Isolation**: controlling how concurrent transactions affect each other.
-
-## Two ways to close the gap
-
-**Let the database do the arithmetic and the check in one statement:**
-
-```sql
-UPDATE shows SET seats_left = seats_left - 8
-WHERE id = 5 AND seats_left >= 8;
-```
-
-The database works on the current value, and lets only one writer change a row at a time. If there are not enough seats, no row is changed; your program must look at the number of changed rows and treat zero as "sold out".
-
-**Or lock the row while you decide.** A **lock** is a claim that makes others wait.
-
-```sql
-BEGIN;
-SELECT seats_left FROM shows WHERE id = 5 FOR UPDATE;
--- your program decides
-UPDATE shows SET seats_left = 4 WHERE id = 5;
-COMMIT;
-```
-
-`FOR UPDATE` locks the row until commit or rollback. The second clerk's same `SELECT` waits, then reads the new number. (`--` starts a comment. Not every database has `FOR UPDATE`.)
-
-<Story id="lost" title="Stopping the oversale">
-<Scene id="start">
-
-A volunteer proposes: "Wrap read, decide and write in a transaction. Transactions solve this."
-
-<Choice to="wrap">Do that and consider it fixed.</Choice>
-<Choice to="one">Put the check and the change in one UPDATE.</Choice>
-<Choice to="again">Read the count twice before writing.</Choice>
-
-</Scene>
-<Scene id="wrap" outcome="trap">
-
-It looks right, and testing with one clerk passes. With the usual default settings of several databases, both transactions can still read 10 and the second still overwrites the first. A transaction gives atomicity for certain; how much isolation it gives depends on a setting.
-
-<Choice to="one">Protect the value itself.</Choice>
-
-</Scene>
-<Scene id="again" outcome="mistake">
-
-The gap gets smaller, not closed. The other clerk can write between your second read and your write.
-
-<Choice to="one">Close the gap.</Choice>
-
-</Scene>
-<Scene id="one" outcome="good">
-
-The second sale of 8 finds only 4 seats, changes no row, and the clerk sees "not enough seats". Test it with two sales at once, not one.
-
-</Scene>
-</Story>
+Put the check and the change in one `UPDATE`, or lock the row before you decide.
 
 <PracticeCheck
   track={unit.track}
   unitSlug={unit.unitSlug}
   topicId="lost-update"
 />
+
+</div>

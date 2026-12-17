@@ -3,98 +3,27 @@ title: "Replaying a log and catching conflicts"
 level: 3
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c09.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "transactions",
 };
 
-Two questions are left from the volunteer: "How can a log rebuild lost data?" and "How does a database notice that two clerks collided?" Each fits in a few lines.
+<Episode script={script} />
 
-## Replaying a log
+<div data-after-episode hidden>
 
-A log is a list of committed changes, in order. After a crash, start from the last saved copy and apply each entry again.
-
-```js
-const saved = { seats: 10 };
-const log = [{ sold: 6 }, { sold: 3 }];
-
-const state = structuredClone(saved);
-for (const entry of log) {
-  state.seats -= entry.sold;
-}
-// state.seats is 1
-```
-
-`for (const entry of log)` runs the block once for each item, in order. Only committed changes may be in this log. A real database must also avoid applying an entry twice to data that already includes it, by numbering entries and remembering how far it got.
-
-A second copy kept only in memory would not replace the log: a power cut erases both.
-
-## Noticing a collision
-
-Give the data a **version number** that goes up with every commit. A transaction remembers the version it read. At commit time, it succeeds only if the version has not moved.
-
-```js
-function commit(store, readVersion, newSeats) {
-  if (store.version !== readVersion) {
-    return false; // someone else committed first
-  }
-  store.seats = newSeats;
-  store.version += 1;
-  return true;
-}
-```
-
-`!==` means "is not equal to", and `+= 1` adds one. Now replay the two clerks:
-
-```js
-const store = { seats: 10, version: 1 };
-commit(store, 1, 10 - 6); // true: seats 4, version 2
-commit(store, 1, 10 - 8); // false: B read version 1, it is now 2
-```
-
-B must read again (4 seats), see that 8 is too many, and say so. This approach is called **optimistic**: assume no clash, check at the end. A lock is **pessimistic**: make others wait from the start.
-
-| Situation                     | Better fit                     |
-| ----------------------------- | ------------------------------ |
-| Clashes are rare              | Optimistic: no one waits       |
-| Many writers on the same item | Pessimistic: fewer wasted runs |
-
-One version for the whole store would make a seat sale and an unrelated gift card top-up clash. Keep a version, or a lock, **per item**. When one action needs two items, take them in a fixed order.
-
-<Story id="retry-loop" title="After the conflict">
-<Scene id="start">
-
-B's commit returned false. What should the program do?
-
-<Choice to="force">Call commit again with the current version number.</Choice>
-<Choice to="fresh">Read the data again, decide again, then commit.</Choice>
-
-</Scene>
-<Scene id="force" outcome="trap">
-
-It returns true, so the error disappears. But the new value, 2, was computed from the old 10. You have performed the lost update by hand, politely.
-
-<Choice to="fresh">Throw the stale decision away.</Choice>
-
-</Scene>
-<Scene id="fresh" outcome="good">
-
-B reads 4 seats, finds that 8 do not fit, and refuses the sale. A retry repeats the **whole** read, decide and write.
-
-</Scene>
-</Story>
-
-## The whole unit in one list
+### The whole unit in one list
 
 - Group writes that belong together in a transaction, and roll back on any failure.
 - State your rules as constraints.
 - Say "success" only after commit, and make retries safe with a key.
 - Protect values that several people change at once.
+
+A retry repeats the whole read, decide and write.
 
 <PracticeCheck
   track={unit.track}
@@ -107,3 +36,5 @@ B reads 4 seats, finds that 8 do not fit, and refuses the sale. A retry repeats 
   unitSlug={unit.unitSlug}
   topicId="version-check-code"
 />
+
+</div>

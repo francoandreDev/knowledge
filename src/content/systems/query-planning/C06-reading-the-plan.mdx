@@ -3,99 +3,33 @@ title: "Reading the plan"
 level: 2
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c06.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "query-planning",
 };
 
-The loans page now sends one query. It takes two seconds. Better than fifty, still slow. The count is fixed, so the next suspect is the cost of that one query. You can ask the database to show its route.
+<Episode script={script} />
 
-## EXPLAIN
+<div data-after-episode hidden>
 
-Put `EXPLAIN` in front of a query. In PostgreSQL, a popular database, you get the chosen plan instead of the result. A simplified example:
+### Your notes from this scene
 
-```text
-Hash Join  (rows=50000)
-  -> Seq Scan on loans  (rows=50000)
-  -> Hash  (rows=500)
-       -> Seq Scan on members  (rows=500)
-```
+| Join            | How it works                               | Often good when                  |
+| --------------- | ------------------------------------------ | -------------------------------- |
+| **Nested loop** | For each row on one side, search the other | Few rows, and an index to search |
+| **Hash join**   | Build a lookup table, then pass over once  | Many rows to match               |
+| **Merge join**  | Sort both sides and walk them together     | The data already comes sorted    |
 
-Read it from the inside out: the most indented steps feed the ones above. `rows` is the planner's **estimate** of how many rows come out of that step. `Seq Scan` (sequential scan) is the full table scan from chapter 2.
-
-`EXPLAIN` only plans. `EXPLAIN ANALYZE` really **runs** the query and reports actual rows and times next to the estimates. Because it runs it, do not point it casually at a query that deletes or changes data.
-
-## Three ways to join
-
-Suppose 50,000 loans and 500 members. The planner has to pair them.
-
-**Nested loop.** For each loan, look for its member. If the only way is to scan all members, that is 50,000 times 500. With an index on the member's id, each search takes only a handful of steps.
-
-**Hash join.** First build a lookup table of the 500 members in memory (the Map from chapter 5). Then pass over the loans once, looking each one up.
-
-**Merge join.** Sort both sides by the id, then walk down the two sorted lists together. It is attractive when the data already comes sorted, for instance from an index.
-
-A rough count, treating one look at a row or index entry as one step:
-
-| Route                             | Rough work   | About      |
-| --------------------------------- | ------------ | ---------- |
-| Nested loop, scanning members     | 50,000 x 500 | 25,000,000 |
-| Nested loop, index (about 9 each) | 50,000 x 9   | 450,000    |
-| Hash join                         | 500 + 50,000 | 50,500     |
-
-These numbers are a teaching model, not what a real database reports. Still, the lesson holds: the same query can differ hundreds of times in work.
-
-A nested loop is not "bad". If you need only 3 loans and there is an index, three quick searches beat building a table of every member.
-
-## What to look for
-
-| In the plan                              | Ask yourself                                   |
-| ---------------------------------------- | ---------------------------------------------- |
-| `Seq Scan` on a big table, few rows kept | Is there an index for that filter?             |
-| `Sort` over many rows                    | Do I need them all? Could an index keep order? |
-| Nested loop run a huge number of times   | What does each repetition cost?                |
-| Estimated rows far from actual rows      | Are the statistics out of date?                |
-
-<Story id="read-plan" title="The two-second query">
-<Scene id="start">
-
-`EXPLAIN` shows `Seq Scan on loans`, reading 50,000 rows to keep the 120 that are not returned. What now?
-
-<Choice to="seq">Ban sequential scans: they are always wrong.</Choice>
-<Choice to="index">
-  Try an index that matches the filter, then compare the plan.
-</Choice>
-<Choice to="trust">Nothing. The planner chose it, so it is optimal.</Choice>
-
-</Scene>
-<Scene id="seq" outcome="mistake">
-
-On the 500-row members table a scan is the sensible route, and forcing something else makes it worse. A scan is a problem only when it reads far more than it keeps, on data big enough to matter.
-
-<Choice to="index">Look at this query specifically.</Choice>
-
-</Scene>
-<Scene id="trust" outcome="trap">
-
-The planner picks the cheapest route **it has**. With no suitable index, the scan was the only choice. The plan is evidence, not a verdict.
-
-<Choice to="index">Give it a better option.</Choice>
-
-</Scene>
-<Scene id="index" outcome="good">
-
-You index the unreturned loans. The plan now shows an index scan that reads about 120 rows, and the page is instant. Changing the plan and measuring again is the loop you will repeat.
-
-</Scene>
-</Story>
+`EXPLAIN` only plans. `EXPLAIN ANALYZE` really runs the statement. Question a scan that reads far more than it keeps, a big `Sort`, a heavily repeated loop, and estimates far from actual rows.
 
 <PracticeCheck
   track={unit.track}
   unitSlug={unit.unitSlug}
   topicId="plan-choice"
 />
+
+</div>

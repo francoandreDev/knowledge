@@ -3,89 +3,34 @@ title: "Did it happen? Success, silence and retries"
 level: 2
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c05.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "transactions",
 };
 
-A customer buys online. Her screen spins, then says "Something went wrong". She clicks **Buy** again. Later she finds two charges and two tickets. The opposite also happens: a screen says "Success" and there is nothing in the database.
+<Episode script={script} />
 
-A transaction guarantees what happens **inside the database**. It does not guarantee that the news reaches anyone.
+<div data-after-episode hidden>
 
-## "Success" but nothing saved
+### Your notes from this scene
 
-These are the usual causes. Each is a mistake in how the program uses the database.
+| Idea                            | Rule                                                                  |
+| ------------------------------- | --------------------------------------------------------------------- |
+| **Success**                     | Announce it only after `COMMIT` has returned successfully             |
+| **No answer**                   | It means unknown, not failed                                          |
+| **Idempotency key**             | One code per purchase, saved in the same transaction, marked `UNIQUE` |
+| **Emails and outside payments** | A rollback cannot undo them                                           |
 
-| Cause                                              | What happens                                     |
-| -------------------------------------------------- | ------------------------------------------------ |
-| The program never sends `COMMIT`                   | The database rolls back when the connection ends |
-| The program says "success" before `COMMIT` returns | The commit may still fail                        |
-| An error is caught and ignored                     | The program carries on as though all was well    |
-| A later step rolls back the transaction            | Earlier "success" messages are now false         |
-
-Rule: **announce success only after `COMMIT` has returned successfully.**
-
-## Saved, but the answer got lost
-
-```mermaid
-sequenceDiagram
-    participant C as Customer
-    participant S as Theatre server
-    participant D as Database
-    C->>S: Buy seat B5
-    S->>D: transaction
-    D-->>S: committed
-    S--xC: the reply is lost
-    Note over C: Did it happen? The customer cannot tell.
-    C->>S: Buy seat B5 again
-```
-
-Here the database did everything right. No answer does not mean "it failed". It means "unknown".
-
-The fix is an **idempotency key**. "Idempotent" means that doing something twice has the same effect as doing it once. The customer's page creates one random code for this purchase and sends it with every attempt. The server stores the code **in the same transaction** as the sale, in a column marked `UNIQUE`. A second attempt with the same code cannot create a second sale; the server finds the first and returns its result.
-
-## Things a rollback cannot undo
-
-A rollback undoes changes in this database. It cannot unsend an email, or reverse a card payment taken by another company. So do not send the email from the middle of a transaction. Commit first, then send. If the email must not be forgotten, record "email to send" inside the transaction, and let a separate job send it and mark it done. For a payment with another company, you record what you asked, check the result, and refund if needed.
-
-<Story id="retry" title="The double purchase">
-<Scene id="start">
-
-How do you stop the second charge?
-
-<Choice to="grey">Disable the Buy button after the first click.</Choice>
-<Choice to="key">Send a purchase code and store it with the sale.</Choice>
-<Choice to="check">Search first for a ticket with the same owner.</Choice>
-
-</Scene>
-<Scene id="grey" outcome="trap">
-
-Double clicks stop, so the tests pass. The lost reply remains: she reloads the page, gets a fresh button, and buys again.
-
-<Choice to="key">Make the server recognise a repeat.</Choice>
-
-</Scene>
-<Scene id="check" outcome="mistake">
-
-A father buying a second seat for his daughter is now refused. "Same owner" does not mean "same purchase". Two attempts arriving together can also both find nothing.
-
-<Choice to="key">Identify the purchase itself.</Choice>
-
-</Scene>
-<Scene id="key" outcome="good">
-
-A repeat carries the same code and gets the same ticket. A real second purchase carries a new code and goes through.
-
-</Scene>
-</Story>
+A transaction guarantees what happens inside the database, not that the news reaches anyone.
 
 <PracticeCheck
   track={unit.track}
   unitSlug={unit.unitSlug}
   topicId="commit-and-success"
 />
+
+</div>

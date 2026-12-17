@@ -3,77 +3,22 @@ title: "Building a lock"
 level: 3
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c08.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "race-conditions",
 };
 
-One case remains: the critical section **must** wait in the middle, for example to read from a slow ticket system. You cannot remove the `await`, so you build a lock. Real projects use a tested library or the database. Building a tiny one shows what they do.
+<Episode script={script} />
 
-## Three more ideas
+<div data-after-episode hidden>
 
-```js
-class Counter {
-  constructor() {
-    this.count = 0;
-  }
-  add() {
-    this.count += 1;
-  }
-}
-const c = new Counter();
-c.add();
-```
+### Your notes from this scene
 
-A **class** is a template for objects. `constructor` runs when you write `new Counter()`. `this` means "this particular object". `add` is a **method**: a function that belongs to the object. `+= 1` adds one and saves.
-
-A list can be a **queue**: `push` adds at the end, `shift` removes and returns the first item. `.length` is how many items it holds.
-
-A promise finishes when someone calls its `resolve`. We can **store** that function and call it later. That is how you make someone wait.
-
-## The lock
-
-```js
-class Mutex {
-  constructor() {
-    this.locked = false;
-    this.queue = [];
-  }
-
-  acquire() {
-    return new Promise((resolve) => {
-      if (!this.locked) {
-        this.locked = true;
-        resolve();
-      } else {
-        this.queue.push(resolve);
-      }
-    });
-  }
-
-  release() {
-    if (this.queue.length > 0) {
-      const next = this.queue.shift();
-      next();
-    } else {
-      this.locked = false;
-    }
-  }
-}
-```
-
-`true` and `false` are yes and no. `else` is what happens when the `if` condition is not true. `!` means "not", so `!this.locked` reads "not locked", and `[]` is an empty list.
-
-`acquire`: if free, take it and finish at once. If not, keep your `resolve` in the queue, so your promise stays unfinished. `release`: if someone is waiting, hand the lock straight to the first one (`locked` stays `true`). Otherwise mark it free.
-
-Why is `acquire` itself safe? Between checking `this.locked` and setting it there is no `await`, so nothing can slip in.
-
-## Using it
+A tiny mutex keeps a `locked` flag and a queue of waiting `resolve` functions. Release it in `finally`, and share one mutex among all callers.
 
 ```js
 async function buyLocked(show, mutex) {
@@ -86,67 +31,7 @@ async function buyLocked(show, mutex) {
 }
 ```
 
-`buy` is the racy function from the last chapter. `try { ... } finally { ... }` means: run the first block, and run the second **whatever happens**, after a `return` or an error.
-
-With one seat and three calls sharing one mutex, the results are one `"success"` and two `"sold out"`.
-
-```mermaid
-flowchart LR
-    A["Call A: inside"] --> Q["Queue: B, C"]
-    Q --> B["release: B enters"]
-    B --> C["release: C enters"]
-```
-
-## Testing for a race
-
-A test that buys one ticket proves nothing about races. A useful test starts **many calls at once** and checks the promise you care about:
-
-```js
-const show = { seats: 1 };
-const mutex = new Mutex();
-const results = await Promise.all([
-  buyLocked(show, mutex),
-  buyLocked(show, mutex),
-  buyLocked(show, mutex),
-]);
-const sold = results.filter((r) => r === "success").length;
-// sold must be 1, and show.seats must be 0
-```
-
-`filter` keeps the items for which the condition is true, `===` means "is exactly equal to", and `.length` counts what is left.
-
-Two cautions. Run the same test against the unprotected `buy`: it should fail, otherwise the test cannot see the bug. And a passing test is evidence, not proof, especially with a real database and several servers, where orders vary from run to run.
-
-<Story id="release" title="The frozen box office">
-<Scene id="start">
-
-Kai writes `release` as the last line, without `try` or `finally`. All tests pass. Do you accept it?
-
-<Choice to="accept">Yes. The last line always runs.</Choice>
-<Choice to="each">Yes, but give every call its own new mutex.</Choice>
-<Choice to="finally">No. Release in a `finally` block.</Choice>
-
-</Scene>
-<Scene id="accept" outcome="trap">
-
-One night the ticket system throws an error halfway. The function stops before the last line. The lock is never released, and every later buyer waits for ever. No crash, only silence.
-
-<Choice to="finally">Make release unavoidable.</Choice>
-
-</Scene>
-<Scene id="each" outcome="mistake">
-
-Each call locks its own private door. Nobody ever waits, and the seat is sold three times. A lock protects only if all callers share the same one.
-
-<Choice to="finally">One shared lock, always released.</Choice>
-
-</Scene>
-<Scene id="finally" outcome="good">
-
-The box office survives errors. You can now tell the manager the whole story: find the shared value, find the gap between looking and acting, then close it with one atomic step or a shared lock, and check that it really holds under simultaneous requests.
-
-</Scene>
-</Story>
+A race test starts many calls at once, checks the exact promise (one success, 0 seats), and must fail without the protection. Passing is evidence, not proof.
 
 <PracticeCheck
   track={unit.track}
@@ -158,3 +43,5 @@ The box office survives errors. You can now tell the manager the whole story: fi
   unitSlug={unit.unitSlug}
   topicId="testing-races"
 />
+
+</div>

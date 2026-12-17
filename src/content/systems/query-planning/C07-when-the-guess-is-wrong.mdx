@@ -3,82 +3,36 @@ title: "When the planner guesses wrong"
 level: 3
 ---
 
-import Story from "../../../components/Story.astro";
-import Scene from "../../../components/Scene.astro";
-import Choice from "../../../components/Choice.astro";
+import Episode from "../../../components/Episode.astro";
 import PracticeCheck from "../../../components/PracticeCheck.astro";
+import script from "./c07.episode.json";
 
 export const unit = {
   track: "systems",
   unitSlug: "query-planning",
 };
 
-Spring comes. The library merges with the one across town and imports 400,000 old loans in one night. Next morning a query that was fine for a year crawls. Nobody changed the code.
+<Episode script={script} />
 
-## Estimates come from statistics
+<div data-after-episode hidden>
 
-The planner does not count your rows each time. It keeps a summary: roughly how many rows a table has, which values are common, how many different values there are. PostgreSQL refreshes this automatically in the background, and you can also run it yourself:
+### Your notes from this scene
 
-```sql
-ANALYZE loans;
-```
+| Sign or cause                    | What to try                             |
+| -------------------------------- | --------------------------------------- |
+| Estimated rows far from actual   | Refresh statistics (`ANALYZE`)          |
+| A filter keeps nearly everything | A scan is reasonable                    |
+| Function around the column       | Index the expression, or store one form |
+| `LIKE` starting with `%`         | A search index made for text            |
+| Sorting a huge set for 50 rows   | An index in the sort order              |
+| Large `OFFSET`                   | Continue after the last value seen      |
 
-Right after a large change, the summary may describe yesterday's table. If it says 5 rows and there are 400,000, a nested loop looks cheap and turns out terrible. In `EXPLAIN ANALYZE` the sign is a big gap between estimated rows and actual rows.
-
-## Selectivity
-
-**Selectivity** is how much a filter narrows things down. `WHERE member_id = 2` keeps a tiny slice, so an index pays off. If 98% of loans are returned, `WHERE returned = true` keeps almost everything, and reading the whole table is cheaper than jumping through an index. So an index can exist and be rightly ignored.
-
-## Other ways a good query gets a bad route
-
-| Cause                                | What happens                                                   | What to try                                   |
-| ------------------------------------ | -------------------------------------------------------------- | --------------------------------------------- |
-| Function around the column           | `WHERE lower(email) = ...` cannot use a plain index on `email` | Index the expression, or store it in one form |
-| Text search starting with a wildcard | `LIKE '%sea%'` cannot jump into an ordinary sorted index       | A search index made for text                  |
-| Sorting a huge set                   | Everything is read and sorted to show 50 rows                  | An index in the sort order                    |
-| Skipping far ahead with `OFFSET`     | Page 900 still walks past all the earlier rows                 | Continue after the last id seen               |
-
-`LIKE` matches a text pattern, and `%` stands for "any characters". `lower` turns text into small letters. `OFFSET 100` means "skip 100 rows".
-
-## Test with data of realistic size
-
-On 20 rows nearly every plan is fast, and the planner may choose a different route from the one it uses on a million. Try queries on a copy whose size resembles the real thing. You can also make a test **count queries**: list 10 loans, then 100, and fail if the number of queries grows.
-
-<Story id="after-import" title="The morning after">
-<Scene id="start">
-
-The query is slow since the import. What is your first step?
-
-<Choice to="restart">Restart the database and hope.</Choice>
-<Choice to="rewrite">Rewrite the query in a cleverer way.</Choice>
-<Choice to="compare">
-  Run `EXPLAIN ANALYZE` and compare estimated with actual rows.
-</Choice>
-
-</Scene>
-<Scene id="restart" outcome="trap">
-
-It may even seem better for a while, for unrelated reasons. You learned nothing, and the next large import will surprise you in the same way.
-
-<Choice to="compare">Look at the plan.</Choice>
-
-</Scene>
-<Scene id="rewrite" outcome="mistake">
-
-An hour of shuffling words, and the same plan comes out, because the planner's information did not change. The text of the query was never the problem.
-
-<Choice to="compare">Look at the plan.</Choice>
-
-</Scene>
-<Scene id="compare" outcome="good">
-
-The plan expects 200 rows and gets 90,000. You run `ANALYZE`, the planner picks a hash join, and the query is quick again. You add a step to the import: refresh statistics afterwards.
-
-</Scene>
-</Story>
+Test on data of realistic size, and let a test count queries.
 
 <PracticeCheck
   track={unit.track}
   unitSlug={unit.unitSlug}
   topicId="planner-pitfalls"
 />
+
+</div>
